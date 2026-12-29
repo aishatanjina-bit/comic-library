@@ -8,7 +8,7 @@ export type Status = 'chat' | 'quiet' | 'away'
 export type TableStatus = Status | 'together' | 'seat'
 export const STATUS: Record<TableStatus, string> = { chat: 'Open to Chat', quiet: 'Quiet Reading', together: 'Reading Together', seat: 'Available Seat', away: 'Away' }
 /** Private messages between two readers. Everything a pair says to each other is one of these. */
-export type Packet = ({ k: 'ask'; text: string; id?: string } | { k: 'yes' } | { k: 'no' } | { k: 'msg'; id: string; text: string } | { k: 'react'; id: string; r: Reaction | null } | { k: 'sit' } | { k: 'seat-yes' } | { k: 'seat-no' } | { k: 'leave' } | { k: 'end' }) & { /** The conversation it belongs to, where the backend keeps them apart. */ c?: string }
+export type Packet = ({ k: 'ask'; text: string; id?: string } | { k: 'yes' } | { k: 'no' } | { k: 'msg'; id: string; text: string } | { k: 'react'; id: string; r: Reaction | null } | { k: 'sit' } | { k: 'seat-yes' } | { k: 'seat-no' } | { k: 'leave' } | { k: 'end' }) & { /** The conversation it belongs to, where the backend keeps them apart. */ c?: string; /** When it was written, by the database's clock, in UTC. */ at?: string }
 export interface Session {
   id: string            // stable for one sitting
   table: number         // 0..5

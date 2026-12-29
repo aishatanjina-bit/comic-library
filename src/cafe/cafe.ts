@@ -4,27 +4,26 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Kit, M, type CM } from '../../tools/cafe_kit'
 import { SAUCER, WHITE, cup as cupShape, kettle, mug, pitcher, portafilter, spoon } from '../../tools/cafe_things'
 import { Figure } from '../live/figure'
-import { gripAt, HOLD, loadPerson, Person, type Hand } from '../live/person'
+import { loadPerson, Person, type Hand } from '../live/person'
 import type { CupNote } from '../backend/presence'
 import { lit, litTree } from '../three/light'
 import { canvas, tex as asTex } from '../three/textures'
-import { BAR_Z, PICKUP, restNear, SEATS, WALLX, type Rest } from './plan'
+import { BAR_Z, PICKUP, SEATS, WALLX } from './plan'
 import { DRINKS, type Drink } from './prints'
 import { loadRoom, PROBE, type Room } from './room'
 import { Sound } from './sound'
 /** What the counter is doing. */
 export type Stage = 'open' | 'making' | 'ready'
-/** What the visitor's own cup is doing. It is a thing in the room: in their hand, on its way to a table, or on it. */
-export type CupState = 'none' | 'holding' | 'placing' | 'placed'
-export interface Status { stage: Stage; drink: Drink | null; step: string; order: string | null; tray: Drink[]; cup: CupState; cupOf: Drink | null; left: number; seat: string | null; near: string; reach: boolean }
-export const IDLE_STATUS: Status = { stage: 'open', drink: null, step: '', order: null, tray: [], cup: 'none', cupOf: null, left: 5, seat: null, near: '', reach: false }
+/** The visitor's own cup: they carry one, or they do not. */
+export type CupState = 'none' | 'holding'
+export interface Status { stage: Stage; drink: Drink | null; step: string; order: string | null; cup: CupState; cupOf: Drink | null; seat: string | null }
+export const IDLE_STATUS: Status = { stage: 'open', drink: null, step: '', order: null, cup: 'none', cupOf: null, seat: null }
+const KEEP = 'comic-library-cup', keep = (d: Drink | null) => { try { d ? sessionStorage.setItem(KEEP, d) : sessionStorage.removeItem(KEEP) } catch { /* then it lasts until the page is loaded again */ } }, kept = () => { try { return DRINKS.find(q => q.id === sessionStorage.getItem(KEEP))?.id ?? null } catch { return null } }
 const FULL: Record<string, number> = { espresso: 0.5, tea: 0.92, americano: 0.9 }, kindOf = (d: Drink) => d === 'espresso' ? 'small' as const : d === 'americano' || d === 'mocha' ? 'mug' as const : 'cup' as const, plainSpoon = (d: Drink) => d === 'espresso' || d === 'americano'
 /** How high the drink stands in a cup, and how wide it is there. */
 const level = (kind: 'cup' | 'small' | 'mug', fill: number): [number, number] => { const s = kind === 'small' ? 0.76 : 1, h = kind === 'mug' ? 0.012 + 0.066 * fill : (0.0115 + 0.042 * fill) * s; return [h, kind === 'mug' ? 0.0374 : (0.0288 + (h / s - 0.012) * 0.31) * s] }
-/** Where finished cups wait, seen from the pickup spot. */
-const SLOTS: [number, number][] = [[-0.17, 0], [-0.09, 0.15], [0.08, 0.15], [-0.26, 0.15], [0.25, 0.15], [-0.43, 0.15]]
 /** A finished cup on its own, apart from the one the barista works with. */
-interface Cup { d: Drink; g: THREE.Group; top: THREE.Mesh; saucer: THREE.Object3D; full: number; slot: number }
+interface Cup { d: Drink; g: THREE.Group; top: THREE.Mesh; saucer: THREE.Object3D }
 const PI = Math.PI, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), cl = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = (t: number) => t * t * t * (t * (t * 6 - 15) + 10), near = (a: number, b: number) => { const d = (((b - a) % (2 * PI)) + 2 * PI) % (2 * PI); return d > PI ? d - 2 * PI : d }
 type P3 = [number, number, number]
 interface Move<T> { t0: number; t1: number; to: T }
@@ -39,10 +38,10 @@ class Score { body: Move<Body>[] = [{ t0: -1, t1: 0, to: IDLE }]; R: Move<Grip>[
 const at = <T,>(l: Move<T>[], t: number, mix: (a: T, b: T, k: number, m: Move<T>) => T): T => { let i = l.length - 1; while (i > 0 && l[i].t0 > t) i--; const m = l[i]; if (!i || t >= m.t1) return m.to; return mix(l[i - 1].to, m.to, ease(cl((t - m.t0) / (m.t1 - m.t0))), m) }
 
 export class Cafe {
-  room: Room | null = null; ready: Promise<void>; sound = new Sound(); status: Status = { ...IDLE_STATUS }; /** The visitor's own character, for the hand that carries the cup. */ me = 5; hits: THREE.Mesh[] = []; onStatus: ((s: Status) => void) | null = null
+  room: Room | null = null; ready: Promise<void>; sound = new Sound(); status: Status = { ...IDLE_STATUS }; hits: THREE.Mesh[] = []; onStatus: ((s: Status) => void) | null = null
   private bar = new THREE.Group(); private who: Person | null = null; private env: THREE.Texture | null; private t = 0; private clock = 0; private score: Score | null = null; private cueAt = 0; private look = [0, 0]; private nod = 0; private smile = 0; private glance = 0; private nextGlance = 3; private still = V()
   private pf!: THREE.Group; private jug!: THREE.Group; private ket!: THREE.Group; private saucer!: THREE.Group; private spoonG!: THREE.Group; private cup = new THREE.Group(); private shell: Record<'cup' | 'small' | 'mug', THREE.Group> = {} as never; private top!: THREE.Mesh; private milk!: THREE.Mesh; private streams: THREE.Mesh[] = []; private puffs: THREE.Sprite[] = []; private tops = new Map<string, THREE.Texture>()
-  private held: { cup: 'R' | 'L' | null; pf: 'R' | null; jug: 'R' | null; ket: 'R' | null } = { cup: null, pf: null, jug: null, ket: null }; private at0 = { cup: V(...CUP0), pf: V(...PF), jug: V(...JUG0), ket: V(...KET0) }; private fill = 0; private fillTo = 0; private rate = 0; private pour = 0; private twist = 0.0; private flow = 0; private hot = 0; private jet = 0; private water = 0; private wet = 0; private sip = 0; private seat = -1; private own: Cup | null = null; private off = V(); private goal = V(); private from = V(); private put = 0; private rest: Rest | null = null; private bodyYaw = 0; private turning = false; private arm: { id: number; g: THREE.Group; p: Person | null } | null = null; private queue: Drink[] = []; private tray: Cup[] = []; private isOwn = true; private mirrorOf = ''; private guests = new Map<string, { c: Cup | null; note: CupNote }>(); private readers: Figure[] = []; private R3 = { r: V(), l: V() }; private lastPos = V(); private asked = false
+  private held: { cup: 'R' | 'L' | null; pf: 'R' | null; jug: 'R' | null; ket: 'R' | null } = { cup: null, pf: null, jug: null, ket: null }; private at0 = { cup: V(...CUP0), pf: V(...PF), jug: V(...JUG0), ket: V(...KET0) }; private fill = 0; private fillTo = 0; private rate = 0; private pour = 0; private twist = 0.0; private flow = 0; private hot = 0; private jet = 0; private water = 0; private wet = 0; private own: Cup | null = null; private rig = new THREE.Group(); private off = V(); private lift = 0; private down = 0; private low = 0; private pace = 0; private walked = 0; private swing = new THREE.Vector2(); private last = { x: 0, z: 0, yaw: 0, pitch: 0 }; private due = 0; private isOwn = true; private mirrorOf = ''; private guests = new Map<string, { c: Cup | null; note: CupNote }>(); private readers: Figure[] = []; private R3 = { r: V(), l: V() }; private asked = false
   constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer, env: THREE.Texture | null, private small: boolean, private calm: boolean, aniso: number, private cover: (id: string) => HTMLCanvasElement) {
     this.env = env; const none = new THREE.MeshBasicMaterial({ visible: false }), hit = (w: number, h: number, d: number, x: number, y: number, z: number, place: string) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), none); m.position.set(x, y, z); m.userData.place = place; scene.add(m); m.updateMatrixWorld(); this.hits.push(m) }
     hit(1.4, 1.9, 4, 10.9, 0.95, BAR_Z, 'cafe'); hit(0.9, 1.0, 1.5, 11.6, 0.6, -34.2, 'seat:window'); hit(2.0, 0.9, 0.95, 9.35, 0.45, -31.55, 'seat:sofa'); hit(1.0, 1.0, 1.4, 8.6, 0.5, -38.7, 'seat:round')
@@ -81,9 +80,9 @@ export class Cafe {
   /** The order has been written down under this number. Ignored if something else has been ordered since. */
   numbered(id: string, turn: number) { if (turn === this.turn) this.say({ order: id }) }
   turn = 0
-  order(l: Drink | Drink[], ref: string | null = null) {
-    const q = [...new Set([l].flat())]; this.sound.wake(); if (!q.length || this.status.stage === 'making') return; if (!this.who) { if (!this.asked) { this.asked = true; void this.ready.then(() => { if (this.who) this.order(l, ref) }) } return }
-    this.turn++; this.clearTray(); this.queue = q.slice(1); this.status = { ...this.status, order: ref }; this.brew(q[0], true)
+  order(d: Drink) {
+    this.sound.wake(); if (this.status.stage !== 'open') return; if (!this.who) { if (!this.asked) { this.asked = true; void this.ready.then(() => { this.asked = false; if (this.who) this.order(d) }) } return }
+    this.finish(); this.turn++; this.status = { ...this.status, order: null }; this.brew(d, true)
   }
   /** The barista makes one drink, each in its own way. `own` is false while they work for another visitor. */
   private brew(d: Drink, own: boolean) {
@@ -103,12 +102,10 @@ export class Cafe {
         S.step(13.6, 'Adding hot water'); t = 13.6; S.hand('L', 12.9, 13.6, [under[0], under[1] + 0.03, under[2]]); S.cue(13.65, () => { this.held.cup = 'L' }); S.hand('L', 13.7, 14.4, [0.04, 1.0885, 0.472]); S.cue(14.4, () => { this.held.cup = null; this.at0.cup.set(0.04, 1.0585, 0.472); this.water = 1; this.surface('americano'); this.pouring(0.9, 2.4); snd.pour(2.4) }); S.cue(16.8, () => { this.water = 0; this.hot = 1 }); S.cue(16.95, () => { this.held.cup = 'L' }); S.rest('R', 13.2, 14); t = 17
       } else { S.hand('L', 12.8, 13.6, [under[0], under[1] + 0.03, under[2]]); S.cue(13.7, () => { this.held.cup = 'L'; this.hot = 1 }); S.rest('R', 13, 13.8); t = 13.8 }
     }
-    S.go(t, t + 1.5, GIVE); S.see(t + 0.5, GIVEN); S.step(t, 'Almost there'); S.hand('L', t + 0.1, t + 1.0, [0.22, 1.2, 1.5]); S.hand('L', t + 1.0, t + 2.0, [GIVEN[0], GIVEN[1] + 0.036, GIVEN[2]], { lift: 0.03 }); S.cue(t + 2.05, () => { this.held.cup = null; this.at0.cup.set(GIVEN[0], GIVEN[1] + 0.0065, GIVEN[2]); snd.clink(0.09); this.smile = 1; this.nod = 0.8; if (own && !this.queue.length) this.say({ stage: 'ready', step: '' }) }); S.rest('L', t + 2.25, t + 3.1); S.see(t + 2.3, null); S.go(t + 2.4, t + 3.4, IDLE); S.end = t + 3.6; S.cues.sort((a, b) => a.t - b.t); this.clock = 0; this.cueAt = 0; if (own) this.say({ stage: 'making', drink: d, step: 'Coming right up' })
+    S.go(t, t + 1.5, GIVE); S.see(t + 0.5, GIVEN); S.step(t, 'Almost there'); S.hand('L', t + 0.1, t + 1.0, [0.22, 1.2, 1.5]); S.hand('L', t + 1.0, t + 2.0, [GIVEN[0], GIVEN[1] + 0.036, GIVEN[2]], { lift: 0.03 }); S.cue(t + 2.05, () => { this.held.cup = null; this.at0.cup.set(GIVEN[0], GIVEN[1] + 0.0065, GIVEN[2]); snd.clink(0.09); this.smile = 1; this.nod = 0.8; if (own) { this.due = 1.1; this.say({ stage: 'ready', step: 'Here you are' }) } }); S.rest('L', t + 2.25, t + 3.1); S.see(t + 2.3, null); S.go(t + 2.4, t + 3.4, IDLE); S.end = t + 3.6; S.cues.sort((a, b) => a.t - b.t); this.clock = 0; this.cueAt = 0; if (own) this.say({ stage: 'making', drink: d, step: 'Coming right up' })
   }
-  /** Straight to the finished cup, or cups. */
-  hurry() { const S = this.score; if (!S || this.status.stage !== 'making') return; const rest = this.queue; this.queue = rest.slice(); this.sound.on ||= false; const on = this.sound.on; this.sound.on = false; while (this.cueAt < S.cues.length) S.cues[this.cueAt++].f(); this.sound.on = on; this.fill = this.fillTo; this.clock = S.end; this.top.visible = true; this.hot = 1; if (!rest.length) return; let d = this.status.drink!; for (const n of rest) { this.aside(d); d = n } this.queue = []; this.dress(d); this.say({ stage: 'ready', drink: d, step: '' }) }
-  /** The barista's cup, as it looks when `d` is finished. */
-  private dress(d: Drink) { for (const k of ['cup', 'small', 'mug'] as const) this.shell[k].visible = k === kindOf(d); this.spoonG.visible = !plainSpoon(d); this.surface(d === 'espresso' ? 'crema' : d); this.fill = this.fillTo = FULL[d] ?? 0.94; this.cup.visible = this.saucer.visible = this.top.visible = true; this.at0.cup.set(GIVEN[0], GIVEN[1] + 0.0065, GIVEN[2]); this.cup.position.copy(this.at0.cup) }
+  /** Straight to the finished cup. */
+  hurry() { const S = this.score; if (!S || this.status.stage !== 'making') return; const on = this.sound.on; this.sound.on = false; while (this.cueAt < S.cues.length) S.cues[this.cueAt++].f(); this.sound.on = on; this.fill = this.fillTo; this.clock = S.end; this.top.visible = true; this.hot = 1 }
   private pouring(to: number, d: number) { this.top.visible = true; this.fillTo = to; this.rate = (to - this.fill) / d }
   /** What the drink looks like from above. */
   private surface(k: string) { const m = this.top.material as THREE.MeshStandardMaterial; m.map = this.art(k); m.needsUpdate = true }
@@ -124,71 +121,51 @@ export class Cafe {
   /* ---------- finished cups ---------- */
   private cupOf(d: Drink): Cup {
     const g = new THREE.Group(), kind = kindOf(d), shell = this.shell[kind].clone(), top = this.top.clone(), saucer = this.saucer.clone(), m = (this.top.material as THREE.MeshStandardMaterial).clone(); shell.visible = top.visible = true; saucer.visible = false; saucer.position.set(0, -0.0065, 0); saucer.rotation.set(0, 0.3, 0); for (const o of saucer.children) if (o.type === 'Group') o.visible = !plainSpoon(d)
-    m.map = this.art(d === 'espresso' ? 'crema' : d); m.userData = { ...m.userData }; lit(m); m.envMap = this.env; top.material = m; const full = FULL[d] ?? 0.94, c: Cup = { d, g, top, saucer, full, slot: -1 }; g.add(shell, top, saucer); this.pourTo(c, 5); return c
+    m.map = this.art(d === 'espresso' ? 'crema' : d); m.userData = { ...m.userData }; lit(m); m.envMap = this.env; top.material = m; const full = FULL[d] ?? 0.94, c: Cup = { d, g, top, saucer }; g.add(shell, top, saucer); { const [h, r] = level(kind, full); top.position.y = h; top.scale.set(r, 1, r) } return c
   }
-  private pourTo(c: Cup, left: number) { const [h, r] = level(kindOf(c.d), c.full * left / 5); c.top.position.y = h; c.top.scale.set(r, 1, r); c.top.visible = left > 0 }
   private bin(c: Cup | null) { if (!c) return; c.g.removeFromParent(); (c.top.material as THREE.Material).dispose() }
-  /** A finished cup moves along the counter to make room for the next. */
-  private aside(d: Drink) { const c = this.cupOf(d), n = [0, 1, 2, 3, 4, 5].find(i => !this.tray.some(q => q.slot === i)) ?? 0; c.slot = n; c.g.position.set(GIVEN[0] + SLOTS[n][0], GIVEN[1] + 0.0065, GIVEN[2] + SLOTS[n][1]); c.saucer.visible = true; this.bar.add(c.g); this.tray.push(c); this.status = { ...this.status, tray: this.tray.map(q => q.d) } }
-  private clearTray() { this.tray.forEach(c => this.bin(c)); this.tray = []; this.status = { ...this.status, tray: [] } }
   /* ---------- the visitor's cup ---------- */
-  /** Take a finished cup from the counter. There is only ever one in your hand: what you had before goes back to the bar. */
-  take(d?: Drink) {
-    const i = d && !(this.status.stage === 'ready' && d === this.status.drink) ? this.tray.findIndex(c => c.d === d) : -1, main = this.status.stage === 'ready' && i < 0; if (!main && i < 0) return; this.sound.wake(); this.sound.clink(0.04); const at = V(); let c: Cup
-    if (main) { c = this.cupOf(this.status.drink!); this.cup.getWorldPosition(at); this.cup.visible = this.saucer.visible = false } else { c = this.tray.splice(i, 1)[0]; c.g.getWorldPosition(at) }
-    this.bin(this.own); this.own = c; this.scene.add(c.g); c.saucer.visible = false; c.g.position.copy(at); c.g.rotation.set(0, this.bodyYaw, 0); this.off.copy(at).sub(this.hand); this.hot = 1; this.sip = 0; this.sleeve(); if (this.status.stage === 'ready' && !main) this.aside(this.status.drink!), this.cup.visible = this.saucer.visible = false
-    this.say({ stage: 'open', drink: null, tray: this.tray.map(q => q.d), cup: 'holding', cupOf: c.d, left: 5 })
+  /** The finished cup goes from the counter into the visitor's hand, by itself. */
+  private take() {
+    if (this.status.stage !== 'ready') return; const d = this.status.drink!; this.sound.clink(0.04); this.cup.getWorldPosition(this.off); this.cup.visible = this.saucer.visible = false; this.lift = Math.hypot(this.off.x - this.last.x, this.off.z - this.last.z) < 5 ? 1 : 0
+    this.hold(this.cupOf(d)); this.say({ stage: 'open', drink: null, cup: 'holding', cupOf: d })
   }
-  /** Put the cup on the table in reach. It stays there, wherever you go. */
-  putDown() { if (this.status.cup !== 'holding' || !this.rest || !this.own || this.sip) return; this.layAt(this.rest.at) }
-  private layAt(p: [number, number, number]) { this.goal.set(p[0], p[1] + 0.0065, p[2]); for (const q of this.guests.values()) if (q.c && q.note.state === 'put' && Math.hypot(q.note.x - this.goal.x, q.note.z - this.goal.z) < 0.14) this.goal.x += 0.17; this.from.copy(this.own!.g.position); this.put = 0; this.say({ cup: 'placing' }) }
-  pickUp() { if (this.status.cup !== 'placed' || !this.status.reach || !this.own) return; this.sound.clink(0.04); this.own.saucer.visible = false; this.off.copy(this.own.g.position).sub(this.hand); this.sleeve(); this.say({ cup: 'holding' }) }
-  /** Sitting down puts the cup on the table in front of you. Getting up leaves it there, unless you take it. */
-  sit(id: string | null) { this.seat = id ? SEATS.findIndex(s => s.id === id) : -1; const s = SEATS[this.seat]; this.say({ seat: s?.id ?? null }); if (s && this.status.cup === 'holding' && this.own) { this.sip = 0; this.layAt(s.cup) } }
-  cupAt() { return this.own ? this.own.g.position.clone().add(V(0, 0.03, 0)) : this.status.stage === 'ready' ? this.cup.getWorldPosition(V()).add(V(0, 0.03, 0)) : null }
-  drinkUp() { const c = this.status.cup; if (!this.own || this.sip > 0 || this.status.left <= 0 || c === 'placing' || c === 'placed' && !this.status.reach) return; this.sip = 0.0001 }
-  /** Hand the cup back. */
-  leaveCup() { this.bin(this.own); this.own = null; this.sip = 0; if (this.arm) this.arm.g.visible = false; this.say({ cup: 'none', cupOf: null, left: 5, near: '', reach: false }) }
+  private hold(c: Cup) { this.bin(this.own); this.own = c; this.down = 0; c.saucer.visible = false; c.g.position.set(0, 0, 0); c.g.rotation.set(0, -0.3, 0); this.rig.add(c.g); this.scene.add(this.rig); keep(c.d) }
+  /** The page was loaded again with a cup in hand: it is still there. */
+  restore() { const d = kept(); if (d) void this.ready.then(() => { if (!this.room || this.own || kept() !== d) return; this.lift = 0; this.hold(this.cupOf(d)); this.say({ cup: 'holding', cupOf: d }) }) }
+  sit(id: string | null) { this.say({ seat: SEATS.find(s => s.id === id)?.id ?? null }) }
+  /** The coffee is finished. The cup is gone for everybody at once; here it is lowered out of sight. */
+  finish() { keep(null); if (this.status.cup === 'none') return; this.down = 0.001; this.say({ cup: 'none', cupOf: null }) }
   /** The visitor leaves the building: nothing of theirs stays behind, and nothing goes on being made for nobody. */
-  clear() { this.turn++; this.queue = []; if (this.isOwn) { this.score = null; this.reset(); if (this.room) this.cup.visible = this.saucer.visible = false; this.hot = 0 } this.clearTray(); this.seat = -1; this.bin(this.own); this.own = null; this.sip = 0; if (this.arm) this.arm.g.visible = false; this.say({ ...IDLE_STATUS }) }
-  /** What the others are told about my coffee. */
-  note(): CupNote { const s = this.status, n = (d: Drink | null) => DRINKS.findIndex(q => q.id === d) + 1, p = this.goal; return s.stage !== 'open' ? { drink: n(s.drink), state: s.stage === 'making' ? 'brew' : 'ready', x: 0, y: 0, z: 0 } : s.cup === 'none' ? { drink: 0, state: 'none', x: 0, y: 0, z: 0 } : s.cup === 'holding' ? { drink: n(s.cupOf), state: 'hold', x: 0, y: 0, z: 0 } : { drink: n(s.cupOf), state: 'put', x: p.x, y: p.y, z: p.z } }
-  /** My own right hand, for when I look down at what I carry. */
-  private sleeve() { if (this.arm?.id === this.me) return; if (this.arm) this.scene.remove(this.arm.g); const a = this.arm = { id: this.me, g: new THREE.Group(), p: null as Person | null }; a.g.visible = false; this.scene.add(a.g); void loadPerson(this.me).then(k => { if (this.arm !== a) return; a.p = Person.forearm(k); a.p.mesh.castShadow = false; a.g.add(a.p.mesh); litTree(a.g, this.env) }).catch(() => { }) }
-  private hand = V()
-  /** The cup belongs to the body, not to the eyes: looking about does not move it, walking and turning round does. */
-  private mine(dt: number, cam: THREE.PerspectiveCamera, floor: number, table: number) {
-    const eye = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ').y, off = near(this.bodyYaw, eye), step = this.lastPos.distanceTo(cam.position), fast = step / Math.max(dt, 0.001) > 0.3; this.lastPos.copy(cam.position)
-    if (fast || Math.abs(off) > 0.9 || step > 3) this.turning = true; if (this.turning) { this.bodyYaw += off * (step > 3 ? 1 : 1 - Math.exp(-dt * 6)); if (!fast && Math.abs(off) < 0.04) this.turning = false }
-    const sin = Math.sin(this.bodyYaw), cos = Math.cos(this.bodyYaw), feet = cam.position.y - 1.68; this.hand.set(cam.position.x - HOLD.x * cos - HOLD.z * sin, feet + HOLD.y + (this.calm ? 0 : Math.sin(this.t * 1.7) * 0.002), cam.position.z + HOLD.x * sin - HOLD.z * cos)
-    const o = this.own, st = this.status; if (!o) return; const p = o.g.position
-    if (st.cup === 'placing') { this.put = Math.min(1, this.put + dt / 0.6); const k = ease(this.put); p.lerpVectors(this.from, this.goal, k); p.y += Math.sin(k * PI) * 0.05; if (this.put >= 1) { o.saucer.visible = true; this.sound.clink(0.07); this.say({ cup: 'placed' }) } }
-    else {
-      if (this.sip > 0) { this.sip += dt / 3.1; if (this.sip >= 1) { this.sip = 0; const left = st.left - 1; this.pourTo(o, left); if (left <= 0) this.hot = 0; this.say({ left }) } } const u = this.sip, lift = u ? Math.sin(cl(u < 0.3 ? u / 0.3 : u > 0.7 ? (1 - u) / 0.3 : 1) * PI / 2) : 0
-      if (st.cup === 'holding') { this.off.multiplyScalar(Math.exp(-dt * 7)); p.copy(this.hand).add(this.off) } else p.copy(this.goal); if (lift) p.lerp(V(0, -0.085, -0.17).applyMatrix4(cam.matrixWorld), ease(lift)); if (st.cup === 'placed') o.saucer.visible = !lift
-      o.g.rotation.set(Math.max(0, lift - 0.55) * 1.25 * (u < 0.7 ? 1 : 0.6), st.cup === 'holding' ? this.bodyYaw + 0.35 : o.g.rotation.y, 0, 'YXZ')
-    }
-    const ground = floor === 0 && cam.position.y < 2.2, r = ground ? restNear(cam.position.x, cam.position.z, table >= 0 ? 3.4 : 1.6) : null, far = Math.hypot(this.goal.x - cam.position.x, this.goal.z - cam.position.z), reach = ground && this.status.cup === 'placed' && far < (table >= 0 ? 3.4 : 1.9), name = this.status.cup === 'holding' && r ? r.name : ''; this.rest = r; if (name !== this.status.near || reach !== this.status.reach) this.say({ near: name, reach })
-    const a = this.arm; if (a?.p) { const L = V(p.x - cam.position.x, 0, p.z - cam.position.z), x = -L.x * cos + L.z * sin, z = -L.x * sin - L.z * cos, y = p.y - feet, on = this.status.cup === 'holding' && this.off.lengthSq() < 0.09 || this.sip > 0 && Math.hypot(x, z, y - 1.4) < 0.75; a.g.visible = on; if (on) { a.g.position.set(cam.position.x, feet, cam.position.z); a.g.rotation.y = this.bodyYaw + PI; a.p.mesh.position.y = a.p.tall; a.p.serve({ lean: 0, twist: 0, tilt: 0, look: [0, 0], nod: 0, blink: 0, breath: 0, smile: 0, hands: [{ at: V(0.24, -0.1, 0.06), dir: V(0, -1, 0.1), up: V(-1, 0, 0), curl: 0.3 }, gripAt(V(x, y + 0.03 - a.p.tall, z))] }) } }
+  clear() { this.turn++; this.due = 0; if (this.isOwn) { this.score = null; this.reset(); if (this.room) this.cup.visible = this.saucer.visible = false; this.hot = 0 } this.bin(this.own); this.own = null; this.rig.visible = false; keep(null); this.say({ ...IDLE_STATUS }) }
+  /** What the others are told about my coffee: which drink, and that I hold it. Where it is follows from where I am. */
+  note(): CupNote { const s = this.status, n = (d: Drink | null) => DRINKS.findIndex(q => q.id === d) + 1, at = { x: 0, y: 0, z: 0 }; return s.stage !== 'open' ? { drink: n(s.drink), state: s.stage === 'making' ? 'brew' : 'ready', ...at } : s.cup === 'none' ? { drink: 0, state: 'none', ...at } : { drink: n(s.cupOf), state: 'hold', ...at } }
+  /** First person: the cup is held up in front of the camera, at the lower right, and goes wherever I go. This is only my own view of it. */
+  private mine(dt: number, cam: THREE.PerspectiveCamera, low: boolean) {
+    const g = this.rig, o = this.own; if (!o) { g.visible = false; return } if (this.down && (this.down += dt / 0.4) >= 1) { this.bin(o); this.own = null; g.visible = false; return }
+    const t = Math.tan(cam.fov * PI / 360), e = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ'), soft = 1 - Math.exp(-dt * 9), step = Math.hypot(cam.position.x - this.last.x, cam.position.z - this.last.z), jump = step > 2; this.pace += ((jump ? 0 : Math.min(1, step / Math.max(dt, 0.001) / 1.4)) - this.pace) * soft; this.walked += jump ? 0 : step
+    this.swing.x += (cl(near(this.last.yaw, e.y) / Math.max(dt, 0.001) * 0.012, -0.03, 0.03) * +!jump - this.swing.x) * soft; this.swing.y += (cl((e.x - this.last.pitch) / Math.max(dt, 0.001) * 0.012, -0.02, 0.02) * +!jump - this.swing.y) * soft; this.last = { x: cam.position.x, z: cam.position.z, yaw: e.y, pitch: e.x }; if (this.calm) { this.swing.set(0, 0); this.pace = 0 }
+    this.low += (+low - this.low) * soft; const NEAR = 0.3, size = 0.6 * t / 0.4663, x = NEAR * t * Math.min(0.8, cam.aspect * 0.46) + this.swing.x * 0.6 + Math.sin(this.walked * 2.3) * 0.002 * this.pace, y = NEAR * t * (-0.4 - this.low * 0.42) - this.swing.y * 0.5 - Math.abs(Math.sin(this.walked * 2.3)) * 0.0035 * this.pace + (this.calm ? 0 : Math.sin(this.t * 1.7) * 0.0008) - ease(this.down) * 0.2
+    const p = V(x, y, -NEAR).applyMatrix4(cam.matrixWorld); this.lift = Math.max(0, this.lift - dt / 0.7); const k = ease(this.lift); g.visible = true; g.position.copy(p).lerp(this.off, k); g.scale.setScalar(size + (1 - size) * k); g.rotation.set(e.x * 0.35 + 0.3 * (1 - k), e.y - Math.atan(x / NEAR), 0, 'YXZ');
   }
   /* ---------- the others' coffee ---------- */
-  /** Real visitors with a cup, and where the crowd has their hands. The barista also works for them, when free. */
-  company(l: { id: string; cup: CupNote }[], hand: (id: string) => THREE.Vector3 | null) {
+  /** Real visitors with a cup, each at the hand of its own visitor, or on the table where they sit reading. The barista also works for them, when free. */
+  company(l: { id: string; cup: CupNote }[], hand: (id: string) => { p: THREE.Vector3; yaw: number; laid?: boolean } | null) {
     if (!this.room) return; const seen = new Set<string>(); for (const v of l) {
-      const n = v.cup, d = DRINKS[n.drink - 1]?.id; if (!d) continue; let g = this.guests.get(v.id); if (n.state === 'none') continue; seen.add(v.id); if (!g) this.guests.set(v.id, g = { c: null, note: n }); g.note = n
-      if ((n.state === 'hold' || n.state === 'put') && g.c?.d !== d) { this.bin(g.c); g.c = this.cupOf(d); this.scene.add(g.c.g) } if (n.state === 'brew' || n.state === 'ready') { this.bin(g.c); g.c = null } if (!g.c) continue
-      g.c.saucer.visible = n.state === 'put'; if (n.state === 'put') { g.c.g.visible = true; g.c.g.position.set(n.x, n.y, n.z) } else { const h = hand(v.id); g.c.g.visible = !!h; if (h) g.c.g.position.copy(h) }
+      const n = v.cup, d = DRINKS[n.drink - 1]?.id; if (!d) continue; let g = this.guests.get(v.id); if (n.state === 'none' || n.state === 'put') continue; seen.add(v.id); if (!g) this.guests.set(v.id, g = { c: null, note: n }); g.note = n
+      if (n.state === 'hold' && g.c?.d !== d) { this.bin(g.c); g.c = this.cupOf(d); this.scene.add(g.c.g) } if (n.state === 'brew' || n.state === 'ready') { this.bin(g.c); g.c = null } if (!g.c) continue
+      const h = hand(v.id); g.c.g.visible = !!h; if (!h) continue; g.c.g.position.copy(h.p); g.c.g.rotation.y = h.yaw; g.c.saucer.visible = !!h.laid
     }
     for (const [id, g] of this.guests) if (!seen.has(id)) { this.bin(g.c); this.guests.delete(id) }
-    if (this.status.stage !== 'open') return; const m = this.mirrorOf && this.guests.get(this.mirrorOf)?.note.state; if (this.mirrorOf) { if (m !== 'brew' && m !== 'ready' && !this.score) { this.cup.visible = this.saucer.visible = false; this.hot = this.own ? this.hot : 0; this.mirrorOf = '' } return }
+    if (this.status.stage !== 'open') return; const m = this.mirrorOf && this.guests.get(this.mirrorOf)?.note.state; if (this.mirrorOf) { if (m !== 'brew' && m !== 'ready' && !this.score) { this.cup.visible = this.saucer.visible = false; this.hot = 0; this.mirrorOf = '' } return }
     if (this.score || !this.who) return; for (const [id, g] of this.guests) if (g.note.state === 'brew') { this.mirrorOf = id; this.brew(DRINKS[g.note.drink - 1].id, false); break }
   }
   /* ---------- the clock ---------- */
-  update(dt: number, cam: THREE.PerspectiveCamera, floor: number, table = -1, busy = false) {
-    if (!this.room) return; this.mine(dt, cam, busy ? -1 : floor, table); const d = floor === 0 ? Math.hypot(Math.max(0, 7.4 - cam.position.x), Math.max(0, cam.position.z + 30.5, -40 - cam.position.z)) : 60, here = d < 11; this.t += dt; this.sound.update(dt, floor === 0 ? cl(1 - d / 6) : 0); this.room.group.visible = floor === 0 || cam.position.y < 12; for (const o of this.room.fine) o.visible = d < (this.small ? 5 : 13); this.bar.visible = d < 16
+  update(dt: number, cam: THREE.PerspectiveCamera, floor: number, low = false, outside = false) {
+    if (!this.room) return; if (this.due > 0 && (this.due -= dt) <= 0) this.take(); this.mine(dt, cam, low); if (outside) this.rig.visible = false; const d = floor === 0 ? Math.hypot(Math.max(0, 7.4 - cam.position.x), Math.max(0, cam.position.z + 30.5, -40 - cam.position.z)) : 60, here = d < 11; this.t += dt; this.sound.update(dt, floor === 0 ? cl(1 - d / 6) : 0); this.room.group.visible = floor === 0 || cam.position.y < 12; for (const o of this.room.fine) o.visible = d < (this.small ? 5 : 13); this.bar.visible = d < 16
     for (const f of this.readers) { f.group.visible = d < 18; if (d < 9) f.update(this.t, dt, { paused: false, live: false }, this.calm) }
     // the barista carries on while you walk about
-    const S = this.score; if (S) { this.clock += dt * 1.18; while (this.cueAt < S.cues.length && S.cues[this.cueAt].t <= this.clock) S.cues[this.cueAt++].f(); if (this.isOwn && this.status.stage === 'making') { let s = ''; for (const q of S.steps) if (q.t <= this.clock) s = q.s; if (s !== this.status.step) this.say({ step: s }) } if (this.clock >= S.end) { this.score = null; if (this.isOwn && this.queue.length) { this.aside(this.status.drink!); this.brew(this.queue.shift()!, true) } } }
+    const S = this.score; if (S) { this.clock += dt * 1.18; while (this.cueAt < S.cues.length && S.cues[this.cueAt].t <= this.clock) S.cues[this.cueAt++].f(); if (this.isOwn && this.status.stage === 'making') { let s = ''; for (const q of S.steps) if (q.t <= this.clock) s = q.s; if (s !== this.status.step) this.say({ step: s }) } if (this.clock >= S.end) { this.score = null } }
     if (this.fill < this.fillTo) this.fill = Math.min(this.fillTo, this.fill + this.rate * dt * 1.18); if (!here) return; this.barista(dt, cam); this.things(dt, cam)
   }
   private barista(dt: number, cam: THREE.PerspectiveCamera) {
@@ -216,7 +193,7 @@ export class Cafe {
     const [a, b, w] = this.streams, line = (o: THREE.Mesh, on: boolean, x: number, y: number, z: number, y1: number, rad: number, col: string) => { o.visible = on; if (!on) return; o.position.set(x, y, z); o.scale.set(rad * (1 + 0.12 * Math.sin(this.t * 31)), Math.max(0.004, y - y1), rad); (o.material as THREE.MeshStandardMaterial).color.set(col) }, cy = this.cup.position.y + h
     line(a, !!this.flow, GX - 0.0165, 1.105, GZ, cy, 0.0011, '#5a2c10'); line(b, !!this.flow, GX + 0.0165, 1.105, GZ, cy, 0.0011, '#5a2c10'); if (this.wet) { const l = V(-0.05, 0.112, 0).applyEuler(this.jug.rotation).add(this.jug.position); line(w, true, l.x, l.y - 0.004, l.z, cy, 0.0027, '#f3e8d4') } else if (this.water && this.held.ket) { const l = V(0.168, 0.166, 0).applyEuler(this.ket.rotation).add(this.ket.position); line(w, true, l.x, l.y, l.z, cy, 0.0017, '#cfd6d8') } else line(w, !!this.water, 0.04, 1.186, 0.472, cy, 0.0024, '#cfd6d8')
     // steam: from the wand while it hisses, then from the cup
-    const mineCup = !this.cup.visible && this.own, cp = mineCup ? mineCup.g.position.clone() : this.cup.getWorldPosition(V()); cp.y += mineCup ? mineCup.top.position.y : h; const wand = this.bar.localToWorld(V(0.36, 1.1, 0.54)); this.puffs.forEach((s, i) => { const jet = this.jet && i < 8, q = (this.t * (jet ? 1.1 : 0.3) + s.userData.k) % 1, src = jet ? wand : cp, on = jet ? 0.34 : mineCup ? mineCup.top.visible && this.status.cup !== 'holding' ? this.hot * 0.2 : 0 : this.cup.visible && this.top.visible ? this.hot * 0.2 : 0; s.visible = on > 0.01 && !this.calm; if (!s.visible) return; const f = Math.sin(q * PI) * (1 - q * 0.4); s.material.opacity = on * f; const e = (i * 2.4) % 6.28; s.position.set(src.x + Math.sin(e + q * 3 + this.t * 0.4) * (0.008 + q * 0.024), src.y + 0.006 + q * (jet ? 0.2 : 0.14), src.z + Math.cos(e + q * 2.4) * (0.008 + q * 0.024)); s.scale.setScalar(0.028 + q * (jet ? 0.13 : 0.075)); s.material.rotation = i + this.t * 0.2 })
+    const cp = this.cup.getWorldPosition(V()); cp.y += h; const wand = this.bar.localToWorld(V(0.36, 1.1, 0.54)); this.puffs.forEach((s, i) => { const jet = this.jet && i < 8, q = (this.t * (jet ? 1.1 : 0.3) + s.userData.k) % 1, src = jet ? wand : cp, on = jet ? 0.34 : this.cup.visible && this.top.visible ? this.hot * 0.2 : 0; s.visible = on > 0.01 && !this.calm; if (!s.visible) return; const f = Math.sin(q * PI) * (1 - q * 0.4); s.material.opacity = on * f; const e = (i * 2.4) % 6.28; s.position.set(src.x + Math.sin(e + q * 3 + this.t * 0.4) * (0.008 + q * 0.024), src.y + 0.006 + q * (jet ? 0.2 : 0.14), src.z + Math.cos(e + q * 2.4) * (0.008 + q * 0.024)); s.scale.setScalar(0.028 + q * (jet ? 0.13 : 0.075)); s.material.rotation = i + this.t * 0.2 })
   }
   dispose() { this.sound.dispose(); this.readers.forEach(r => r.dispose()) }
 }

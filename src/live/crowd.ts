@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import type { Visitor } from '../backend/presence'
-import { HOLD, loadPerson, Person } from './person'
+import { loadPerson, Person, type Hold } from './person'
 import { blob, load, sampleMove, turn, type Move } from './visitors'
 import { EYE } from '../library/plan'
 /* The other people in the building. Every figure here is a real visitor, standing where they stand and walking when they walk. */
-interface One { v: Visitor; p: Person | null; g: THREE.Group; x: number; y: number; z: number; yaw: number; speed: number; move: string; t: number; mix: number; seen: number; arm: Map<string, THREE.Quaternion> | null }
+interface One { v: Visitor; p: Person | null; g: THREE.Group; x: number; y: number; z: number; yaw: number; speed: number; move: string; t: number; mix: number; seen: number; arm: Hold | null; /** The figure that has been given a pose. */ posed?: Person | null }
 export interface Tag { id: string; x: number; y: number; far: number }
 const WOMAN = new Set([0, 2, 4])
 export class Crowd {
@@ -25,11 +25,11 @@ export class Crowd {
       const go = jump ? 0 : Math.hypot(o.x - ox, o.z - oz) / Math.max(dt, 0.001); o.speed += (go - o.speed) * (1 - Math.exp(-dt * 6)); const walking = o.speed > 0.16, face = walking && d > 0.12 ? Math.atan2(vx - o.x, vz - o.z) : v.yaw + Math.PI; o.yaw += turn(o.yaw, face) * (1 - Math.exp(-dt * 5))
       const want = walking ? WOMAN.has(v.avatar) ? 'walkf' : 'walkm' : 'stand'; if (o.move !== want) { o.move = want; o.mix = 0; if (walking) o.t = 0 }
       const show = i < this.most && far < 60 && far > 0.55 && !!o.p; o.g.visible = show; o.g.position.set(o.x, o.y, o.z); o.g.rotation.y = o.yaw; if (!show) return
-      o.t += dt * (walking ? Math.max(0.5, Math.min(2.2, o.speed / 1.15)) : this.calm ? 0.2 : 1); o.mix = Math.min(1, o.mix + dt / 0.45); if (far < 34) o.p!.play(M[o.move], o.t, o.mix < 1 ? 1 - Math.exp(-dt * 9) : 1, sampleMove); if (o.arm && v.cup.state === 'hold') o.p!.lay(o.arm)
+      o.t += dt * (walking ? Math.max(0.5, Math.min(2.2, o.speed / 1.15)) : this.calm ? 0.2 : 1); o.mix = Math.min(1, o.mix + dt / 0.45); if (far < 34 || o.posed !== o.p) { o.posed = o.p; o.p!.play(M[o.move], o.t, o.mix < 1 ? 1 - Math.exp(-dt * 9) : 1, sampleMove) } if (o.arm && v.cup.state === 'hold') o.p!.lay(o.arm)
     })
   }
-  /** Where somebody carries their cup, or null if they cannot be seen. */
-  hand = (id: string) => { const o = this.all.get(id); if (!o?.g.visible) return null; const s = Math.sin(o.yaw), c = Math.cos(o.yaw); return new THREE.Vector3(o.x + HOLD.x * c + HOLD.z * s, o.y + HOLD.y, o.z - HOLD.x * s + HOLD.z * c) }
+  /** Where somebody carries their cup, from the hand itself, or null if they cannot be seen. */
+  hand = (id: string) => { const o = this.all.get(id); return o?.g.visible && o.p && o.arm ? { p: o.p.cupIn(o.arm), yaw: o.yaw + 0.35 } : null }
   /** Where names go on the screen. */
   tags(cam: THREE.PerspectiveCamera, w: number, h: number): Tag[] { const out: Tag[] = []; for (const o of this.all.values()) { if (!o.g.visible) continue; const v = this.v.set(o.x, o.y + 1.98, o.z), far = v.distanceTo(cam.position); if (far > 16 || Math.abs(o.y + EYE - cam.position.y) > 2.5) continue; v.project(cam); if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) out.push({ id: o.v.id, x: (v.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, far }) } return out }
 }

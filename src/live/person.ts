@@ -30,11 +30,13 @@ export const loadPerson = (id: number) => { let k = kits.get(id); if (!k) { k = 
 const X = V(1, 0, 0), rx = (a: number) => Q().setFromAxisAngle(X, a), basis = (f: THREE.Vector3, side: THREE.Vector3) => { const F = f.clone().normalize(), N = F.clone().cross(side).normalize(), S = N.clone().cross(F); return new THREE.Matrix4().makeBasis(F, S, N) }
 export interface Reading { gaze: number; blink: number; breath: number; sway: number; turn: number; hands: [THREE.Vector3, THREE.Vector3] }
 /** Where a cup is carried: metres from the ground between the feet, as the person sees it (their right is -x). */
-export const HOLD = V(-0.2, 1.07, 0.37)
+export const HOLD = V(-0.15, 1.2, 0.35)
 /** The right hand round a cup whose middle is at `p` (measured from the hips). */
 export const gripAt = (p: THREE.Vector3): Hand => ({ at: p.clone().add(V(-0.056, 0.012, -0.098)), dir: V(0.45, -0.02, 0.95).normalize(), up: V(0.12, 1.07, 0.05).normalize(), curl: 0.8 })
 export interface Hand { at: THREE.Vector3; dir: THREE.Vector3; up: THREE.Vector3; curl: number }
 export interface Serving { lean: number; twist: number; tilt: number; look: [number, number]; nod: number; blink: number; breath: number; smile: number; hands: [Hand, Hand] }
+/** An arm that holds a cup, and where the cup is, measured from its hand. */
+export type Hold = Map<string, THREE.Quaternion> & { cup: THREE.Vector3 }
 /** One seated reader. Positions are in metres, measured from the hips. */
 export class Person {
   private set0 = false; mesh: THREE.SkinnedMesh; readonly tall: number; private B: Bone[]; private order: number[]; private bones: THREE.Bone[]; private id = new Map<string, number>(); private x: THREE.Vector3[]; private bq: THREE.Quaternion[]; private P: THREE.Vector3[]; private R: THREE.Quaternion[]; private over = new Map<number, THREE.Quaternion>(); private shift = new Map<number, THREE.Vector3>()
@@ -51,14 +53,11 @@ export class Person {
     q.setAttribute('position', new THREE.BufferAttribute(pos, 3)); q.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); for (const a of ['normal', 'skinIndex', 'skinWeight']) q.setAttribute(a, g.attributes[a]); q.setIndex(idx); const m = new THREE.SkinnedMesh(q, mat); m.frustumCulled = false; m.bind(this.mesh.skeleton, new THREE.Matrix4()); this.mesh.add(m); return m
   }
   /** How the right arm lies while it holds a cup in front of the chest, as turns of its bones. */
-  static holding(k: Kit) { const p = new Person(k), m = new Map<string, THREE.Quaternion>(), at = HOLD.clone(); at.y -= p.tall; p.serve({ lean: 0, twist: 0, tilt: 0, look: [0, 0], nod: 0, blink: 0, breath: 0, smile: 0, hands: [{ at: V(0.24, -0.1, 0.06), dir: V(0, -1, 0.1), up: V(-1, 0, 0), curl: 0.3 }, gripAt(at)] }); p.B.forEach((b, i) => { if (/^R_(UpperArm|Forearm|Hand|Finger)/.test(b.n)) m.set(b.n, p.bones[i].quaternion.clone()) }); return m }
+  static holding(k: Kit) { const p = new Person(k), m = new Map<string, THREE.Quaternion>() as Hold, at = HOLD.clone(); at.y -= p.tall; p.serve({ lean: 0, twist: 0, tilt: 0, look: [0, 0], nod: 0, blink: 0, breath: 0, smile: 0, hands: [{ at: V(0.24, -0.1, 0.06), dir: V(0, -1, 0.1), up: V(-1, 0, 0), curl: 0.3 }, gripAt(at)] }); p.B.forEach((b, i) => { if (/^R_(UpperArm|Forearm|Hand|Finger)/.test(b.n)) m.set(b.n, p.bones[i].quaternion.clone()) }); p.mesh.updateMatrixWorld(true); m.cup = p.bones[p.i('R_Hand')].worldToLocal(at.add(V(0, -0.03, 0))); return m }
+  /** Where the cup is in the room, from the hand that holds it. */
+  cupIn(m: Hold) { const b = this.bones[this.i('R_Hand')]; b.updateWorldMatrix(true, false); return b.localToWorld(m.cup.clone()) }
   /** Lay some bones over whatever the body is doing. */
   lay(m: Map<string, THREE.Quaternion>) { for (const [n, q] of m) { const i = this.id.get(n); if (i !== undefined) this.bones[i].quaternion.copy(q) } }
-  /** Only the right hand and forearm: what you see of yourself when you carry something. */
-  static forearm(k: Kit) {
-    const g = k.geo, ix = g.index!, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, on = new Set(k.bones.map((b, i) => /^R_(Forearm|ForeTwist|Hand|Finger)/i.test(b.n) ? i : -1)), idx: number[] = [], ok = (i: number) => { let a = 0; for (let j = 0; j < 4; j++) if (on.has(si.getComponent(i, j))) a += sw.getComponent(i, j); return a > 0.5 }
-    for (let i = 0; i < g.groups[0].count; i += 3) { const t = [0, 1, 2].map(j => ix.getX(i + j)); if (t.every(ok)) idx.push(...t) } const q = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(g.attributes)) q.setAttribute(n, a); q.setIndex(idx); q.addGroup(0, idx.length, 0); return new Person({ ...k, geo: q, mats: [k.mats[0]] })
-  }
   private i(n: string) { return this.id.get(n) ?? -1 }
   private set(n: string, q: THREE.Quaternion) { const i = this.i(n); if (i >= 0) this.over.set(i, q) }
   private move(n: string, v: THREE.Vector3) { const i = this.i(n); if (i >= 0) this.shift.set(i, v) }

@@ -6,13 +6,13 @@ import type { LiveTransport, Packet, Reaction, Reader, Session, Slip, TransportE
 /* The Live Reading Room on Supabase. Tables, conversations and notes are rows; every change reaches the people allowed
    to see it through Realtime. The database decides who gets a chair and who may write to whom, never the browser. */
 export interface Prefs { status: Session['status']; hush: boolean; hidden: boolean; asks: boolean; seats: boolean; blocked: { rid: string; name: string }[] }
-export interface OldTalk { cid: string; who: Reader; state: 'asked' | 'incoming' | 'open'; msgs: { id: string; text: string; me: boolean; r?: Reaction | null; mineR?: Reaction | null }[]; unread: number; seat: 'asked' | 'incoming' | null }
+export interface OldTalk { cid: string; who: Reader; state: 'asked' | 'incoming' | 'open'; msgs: { id: string; text: string; me: boolean; at?: string; r?: Reaction | null; mineR?: Reaction | null }[]; unread: number; seat: 'asked' | 'incoming' | null }
 export interface Extra {
   me(r: Reader, p: Prefs): void
   /** The database gave me this chair, which may not be the one I reached for. null: no chair is left, or I sat down in another tab. */
   seated(s: { id: string; table: number; guest: Reader | null } | null, moved: boolean, elsewhere?: boolean): void
   restore(l: OldTalk[], all: boolean): void
-  own(to: string, cid: string, m: { id: string; text: string }): void
+  own(to: string, cid: string, m: { id: string; text: string; at?: string }): void
   /** My hello has become a conversation with an id of its own. */
   thread(to: string, cid: string): void
   slips(session: string, l: Slip[]): void
@@ -64,7 +64,7 @@ export class SupabaseTransport implements LiveTransport {
     if (!l.length) return []; const uid = this.me!, { data } = await sb!.from('messages').select('*').in('conversation_id', l.map(c => c.id)).order('created_at', { ascending: false }).limit(400), all = ((data ?? []) as Message[]).reverse()
     return l.flatMap(c => { const o = this.other(c), who = this.cards.get(o); if (!who) return []; const mine = all.filter(m => m.conversation_id === c.id), read = Date.parse(uid === c.a ? c.read_a : c.read_b), q = [...this.asks.values()].find(r => r.state === 'asked' && (r.from_id === o || r.to_id === o)); return [{ cid: c.id, who, state: c.state === 'open' ? 'open' as const : c.asked_by === uid ? 'asked' as const : 'incoming' as const, seat: q ? q.from_id === uid ? 'asked' as const : 'incoming' as const : null, unread: mine.filter(m => m.sender_id !== uid && Date.parse(m.created_at) > read).length, msgs: mine.slice(-80).map(m => this.msg(m)) }] })
   }
-  private msg(m: Message) { const me = m.sender_id === this.me; return { id: m.id, text: m.body, me, ...(me ? { r: m.reaction } : { mineR: m.reaction }) } }
+  private msg(m: Message) { const me = m.sender_id === this.me; return { id: m.id, text: m.body, me, at: m.created_at, ...(me ? { r: m.reaction } : { mineR: m.reaction }) } }
   private other(c: Conv) { return c.a === this.me ? c.b : c.a }
   /** Fetch the cards of people we have not met yet. */
   private async meet(ids: string[], fresh = false) { const l = [...new Set(ids)].filter(i => i && (fresh || !this.cards.has(i))); if (!l.length) return; const { data } = await sb!.from('profiles').select('id,name,avatar,bio').in('id', l); for (const p of data ?? []) this.cards.set(p.id, { id: p.id, rid: p.id, name: called(p.id, p.name), avatar: p.avatar, bio: p.bio || undefined }) }
@@ -110,7 +110,7 @@ export class SupabaseTransport implements LiveTransport {
   /* ---------- conversations ---------- */
   private async conv(c: Conv) {
     const o = this.convs.get(c.id), who = this.other(c); if (o && Date.parse(o.updated_at) > Date.parse(c.updated_at)) return; this.convs.set(c.id, c); if (o?.state === c.state && o.asked_by === c.asked_by) return; await this.meet([who]); const from = this.card(who)
-    if (c.state === 'asked' && c.asked_by !== this.me) { const [t] = await this.history([c]), m = t?.msgs.filter(q => !q.me).at(-1); if (m) this.on.packet(from, { k: 'ask', text: m.text, id: m.id, c: c.id }) } else if (c.state === 'asked') this.x.thread(who, c.id)
+    if (c.state === 'asked' && c.asked_by !== this.me) { const [t] = await this.history([c]), m = t?.msgs.filter(q => !q.me).at(-1); if (m) this.on.packet(from, { k: 'ask', text: m.text, id: m.id, c: c.id, at: m.at }) } else if (c.state === 'asked') this.x.thread(who, c.id)
     else if (c.state === 'open') { if (c.asked_by === this.me) this.on.packet(from, { k: 'yes', c: c.id }); this.x.restore(await this.history([c]), false) }
     else if (c.state === 'declined' && c.asked_by === this.me) this.on.packet(from, { k: 'no', c: c.id }); else if (c.state === 'ended') this.on.packet(from, { k: 'end', c: c.id })
   }
@@ -118,7 +118,7 @@ export class SupabaseTransport implements LiveTransport {
     let c = this.convs.get(m.conversation_id); if (!c) { const { data } = await sb!.from('conversations').select('*').eq('id', m.conversation_id).maybeSingle(); if (!data) return; c = data as Conv; if (!this.convs.has(c.id)) return this.conv(c) } const who = this.other(c); await this.meet([who])
     if (m.sender_id !== this.me && m.sender_id !== who || m.recipient_id && m.recipient_id !== (m.sender_id === this.me ? who : this.me)) return console.warn('A message that is not ours was left alone'); trace(m, this.me, who)
     if (kind === 'UPDATE') { if (m.sender_id === this.me) this.on.packet(this.card(who), { k: 'react', id: m.id, r: m.reaction, c: c.id }); return }
-    if (m.sender_id === this.me) this.x.own(who, c.id, { id: m.id, text: m.body }); else this.on.packet(this.card(who), { k: 'msg', id: m.id, text: m.body, c: c.id })
+    if (m.sender_id === this.me) this.x.own(who, c.id, { id: m.id, text: m.body, at: m.created_at }); else this.on.packet(this.card(who), { k: 'msg', id: m.id, text: m.body, c: c.id, at: m.created_at })
   }
   private async request(r: Request) {
     const o = this.asks.get(r.id); this.asks.set(r.id, r); if (o?.state === r.state && r.state !== 'asked') return; const mine = r.from_id === this.me, who = mine ? r.to_id : r.from_id; await this.meet([who]); const from = this.card(who)
@@ -128,9 +128,9 @@ export class SupabaseTransport implements LiveTransport {
     try {
       const say = (k: Packet) => setTimeout(() => this.on.packet(this.card(id), k), 0)
       switch (p.k) {
-        case 'ask': { const r = await call<string>('say_hello', { p_to: id, p_id: p.id, p_text: p.text }); if (r === 'gone') return false; if (r === 'open') { const { data } = await sb!.from('conversations').select('*').in('state', ['open']).or(`and(a.eq.${this.me},b.eq.${id}),and(a.eq.${id},b.eq.${this.me})`).limit(1); const c = data?.[0] as Conv | undefined; if (c) { this.convs.set(c.id, c); this.x.restore(await this.history([c]), false) } else say({ k: 'yes' }) } if (r === 'no') say({ k: 'no' }); return true }
+        case 'ask': { const r = await call<string>('say_hello', { p_to: id, p_id: p.id, p_text: p.text }); if (r === 'gone') return false; if (r === 'open') { const { data } = await sb!.from('conversations').select('*').in('state', ['open']).or(`and(a.eq.${this.me},b.eq.${id}),and(a.eq.${id},b.eq.${this.me})`).limit(1); const c = data?.[0] as Conv | undefined; if (c) { this.convs.set(c.id, c); this.x.restore(await this.history([c]), false) } else say({ k: 'yes' }) } if (r === 'no') say({ k: 'no' }); else if (p.id) void this.stamp(id, p.id); return true }
         case 'yes': case 'no': await call('answer_hello', { p_from: id, p_yes: p.k === 'yes' }); return true
-        case 'msg': await call('send_message', { p_to: id, p_id: p.id, p_text: p.text, ...(this.modern && p.c && { p_conversation: p.c }) }); return true
+        case 'msg': await call('send_message', { p_to: id, p_id: p.id, p_text: p.text, ...(this.modern && p.c && { p_conversation: p.c }) }); void this.stamp(id, p.id); return true
         case 'react': await call('react_message', { p_id: p.id, p_reaction: p.r }); return true
         case 'sit': { const r = await call<string>('ask_seat', { p_to: id }); if (r === 'gone') return false; if (r === 'no') say({ k: 'seat-no' }); return true }
         case 'seat-yes': case 'seat-no': { const r = await call<string>('answer_seat', { p_from: id, p_yes: p.k === 'seat-yes' }); return p.k === 'seat-no' || r === 'yes' }
@@ -139,6 +139,8 @@ export class SupabaseTransport implements LiveTransport {
       }
     } catch (e) { console.warn('Not delivered', e); return false }
   }
+  /** The time the database gave to what I just sent. */
+  private async stamp(to: string, id: string) { const { data: m } = await sb!.from('messages').select('id,body,created_at,conversation_id').eq('id', id).maybeSingle(); if (m) this.x.own(to, m.conversation_id, { id, text: m.body, at: m.created_at }) }
   seen(id: string) { void call('mark_read', { p_other: id }).catch(() => { }) }
   /* ---------- what I share ---------- */
   introduce() { library.tell() }

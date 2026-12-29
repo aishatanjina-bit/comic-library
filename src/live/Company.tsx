@@ -4,10 +4,12 @@ import { whoIs } from '../backend/identity'
 import { library, type Visitor } from '../backend/presence'
 import type { CupNote } from '../backend/presence'
 import type { HallStage } from '../three/HallStage'
+import { DRINKS } from '../cafe/prints'
 import { Profile } from './People'
 import { dress, fetchReader, readerOf, useLive } from './store'
 import type { Reader } from './types'
 /* The real people around you: puts them in the hall, and their names over their heads. */
+const coffee = (c: CupNote) => { const d = DRINKS[c.drink - 1]?.name.toLowerCase(), a = /^[aeiou]/.test(d ?? '') ? 'an' : 'a'; return !d ? '' : c.state === 'brew' ? `Ordered ${a} ${d}` : c.state === 'ready' ? `Collecting ${a} ${d}` : c.state === 'hold' ? `Has ${a} ${d}` : '' }
 export function Company({ hall, ready, screen, area, cup }: { hall: RefObject<HallStage | null>; ready: boolean; screen: string; area: string; cup: CupNote | null }) {
   const L = useLive(), [people, setPeople] = useState<Visitor[]>([]), [who, setWho] = useState<Reader | null>(null), [twin, setTwin] = useState(false), el = useRef(new Map<string, HTMLButtonElement>()), seated = useRef(new Set<string>()), shut = useCallback(() => setWho(null), [])
   seated.current = new Set(L.sessions.flatMap(s => [s.reader.id, s.guest?.id ?? '']))
@@ -21,7 +23,7 @@ export function Company({ hall, ready, screen, area, cup }: { hall: RefObject<Ha
   useEffect(() => { library.set({ area }) }, [area]); useEffect(() => { if (cup) library.set({ cup }) }, [cup])
   useEffect(() => { const h = hall.current; if (!h || !ready) return; h.onPeople = l => { const at = new Map(l.map(t => [t.id, t])); for (const [id, e] of el.current) { const t = at.get(id); e.style.visibility = t ? 'visible' : 'hidden'; if (t) { e.style.transform = `translate(${t.x.toFixed(1)}px,${t.y.toFixed(1)}px) translate(-50%,-100%)`; e.style.opacity = Math.min(1, (16 - t.far) / 4).toFixed(2) } } }; return () => { h.onPeople = null } }, [ready, hall])
   return <>
-    <div hidden={screen !== 'walk' || !!who}>{people.map(p => <button key={p.id} ref={e => { if (e) el.current.set(p.id, e); else el.current.delete(p.id) }} className="name-tag" style={{ visibility: 'hidden' }} aria-label={`${p.name}, visiting. Open their card`} onClick={() => { setWho(readerOf(p.id) ?? null); void fetchReader(p.id).then(r => r && setWho(o => o && o.id === r.id ? r : o)) }}>{p.name}</button>)}</div>
+    <div hidden={screen !== 'walk' || !!who}>{people.map(p => <button key={p.id} ref={e => { if (e) el.current.set(p.id, e); else el.current.delete(p.id) }} className="name-tag" style={{ visibility: 'hidden' }} aria-label={`${p.name}, visiting.${coffee(p.cup) && ` ${coffee(p.cup)}.`} Open their card`} onClick={() => { setWho(readerOf(p.id) ?? null); void fetchReader(p.id).then(r => r && setWho(o => o && o.id === r.id ? r : o)) }}>{p.name}{coffee(p.cup) && <span className="block font-normal">{coffee(p.cup)}</span>}</button>)}</div>
     {twin && screen === 'walk' && <p role="status" className="order-done t-ui">The library is open in another tab of this browser too. Both tabs are you: one person, one set of messages.</p>}
     <AnimatePresence>{who && <Profile key="who" who={who} s={L.sessions.find(s => s.reader.id === who.id) ?? null} place={library.people.get(who.id)?.area} onClose={shut} onBook={shut} />}</AnimatePresence>
     {screen === 'walk' && people.length > 0 && <span className="sr-only" aria-live="polite">{people.length} other {people.length === 1 ? 'visitor is' : 'visitors are'} here</span>}

@@ -37,6 +37,8 @@ export class Tables {
   private late(o: THREE.Object3D) { this.arrived.push(o); if (this.env) this.tint(o) }
   private tint(o: THREE.Object3D) { o.traverse(q => { const m = (q as THREE.Mesh).material as THREE.MeshStandardMaterial; if (m?.isMeshStandardMaterial) m.envMap = this.env }) }
   /** Desks and readers take their light from the hall. People load late, so this runs again. */
+  /** Where somebody who sits reading has put their cup. */
+  cupOf(id: string) { for (const t of this.list) { const me = t.s?.reader.id === id, two = t.s?.guest?.id === id; if (me || two) { t.group.updateMatrixWorld(); return { p: new THREE.Vector3(t.side * -0.3, TOP + 0.0065, two ? 0.24 : -0.2).applyMatrix4(t.group.matrixWorld), yaw: 0.6, laid: true } } } return null }
   relight(g?: THREE.Object3D) { for (const q of g ? [g] : this.list.map(t => t.group)) litTree(q, this.env); this.arrived.forEach(o => this.tint(o)) }
   private map(id: string) { let t = this.maps.get(id); if (!t) { const cv = this.hall.cover(id); t = tex(cv); this.maps.set(id, t) } return t }
   /** Seat, move and dismiss readers to match the room. */
