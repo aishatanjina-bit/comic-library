@@ -13,7 +13,7 @@ import { Lift } from './lift'
 import { canvas, tex } from './textures'
 
 export interface BookObj { id: string; floor: number; bay: number; mesh: THREE.Group; lift: number; fine: boolean; face: THREE.MeshStandardMaterial }
-export interface Grand { group: THREE.Group; books: BookObj[]; bayHits: THREE.Mesh[]; hits: THREE.Mesh[]; lifts: Lift[]; mats: Record<Mat, THREE.Material>; cover(id: string): HTMLCanvasElement; detail(floor: number): void; show(floor: number, bay: number): void; tick(dt: number, spine: number, stand: number): void; close(): Close | null; filling(): boolean; soft: THREE.MeshStandardMaterial[] }
+export interface Grand { group: THREE.Group; books: BookObj[]; bayHits: THREE.Mesh[]; hits: THREE.Mesh[]; lifts: Lift[]; mats: Record<Mat, THREE.Material>; cover(id: string): HTMLCanvasElement; detail(floor: number): void; show(floor: number, bay: number): void; tick(dt: number, spine: number, stand: number): void; close(): Close | null; filling(): boolean; soft: THREE.MeshStandardMaterial[]; later: Promise<unknown> }
 export const COVER = 0.36
 /** Printed colours are a little brighter than the light in the galleries would allow. */
 const INKS = () => new THREE.Color(1.5, 1.6, 1.78)
@@ -21,9 +21,14 @@ const INKS = () => new THREE.Color(1.5, 1.6, 1.78)
 export interface Shown { mesh: THREE.InstancedMesh; low: THREE.InstancedMesh; vols: Vol[]; lifts: Float32Array; idx: number[]; base: THREE.Matrix4[]; out: number }
 export interface Close { floor: number; bay: number; spines: Shown; faces: Shown }
 const url = (n: string) => `${import.meta.env.BASE_URL}hall/${n}`
-export async function buildGrand(scene: THREE.Scene, small: boolean, aniso: number, progress: (n: number) => void): Promise<Grand> {
-  const loader = new THREE.TextureLoader(), T = async (n: string, w: number, h = w, srgb = true) => { const t = await loader.loadAsync(url(n + '.jpg')); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / w, 1 / h); t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t }
-  const [floor, aisle, rough, step, paint, paintN, plaster, plasterN, wood, woodN, parquet, parquetN, parquetR, table, tableN, tableR, leather, leatherN, key, keyN, glass] = await Promise.all([T('floor', 2.4), T('aisle', 3.2), T('rough', 2.4, 2.4, false), T('step', 2.2), T('paint', 1.6), T('paint_n', 1.6, 1.6, false), T('plaster', 1.6), T('plaster_n', 1.6, 1.6, false), T('wood', 0.9, 1.8), T('wood_n', 0.9, 1.8, false), T('parquet', 1.7), T('parquet_n', 1.7, 1.7, false), T('parquet_r', 1.7, 1.7, false), T('table', 1.1, 2.2), T('table_n', 1.1, 2.2, false), T('table_r', 1.1, 2.2, false), T('leather', 0.35), T('leather_n', 0.35, 0.35, false), T('key', 0.44, 0.22), T('key_n', 0.44, 0.22, false), T('glass', 1.05), loadLight(url('light.webp'))]) as THREE.Texture[]
+const JPG = new Set(['plaster_n', 'paint_n', 'leather_n'])
+/** The hall's surfaces. Asked for at once, while the front of the building is still being put up. */
+export function surfaces(aniso: number) {
+  const loader = new THREE.TextureLoader(), T = async (n: string, w: number, h = w, srgb = true) => { const t = await loader.loadAsync(url(n + (JPG.has(n) ? '.jpg' : '.webp'))); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / w, 1 / h); t.anisotropy = aniso; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t }
+  return Promise.all([T('floor', 2.4), T('aisle', 3.2), T('rough', 2.4, 2.4, false), T('step', 2.2), T('paint', 1.6), T('paint_n', 1.6, 1.6, false), T('plaster', 1.6), T('plaster_n', 1.6, 1.6, false), T('wood', 0.9, 1.8), T('wood_n', 0.9, 1.8, false), T('parquet', 1.7), T('parquet_n', 1.7, 1.7, false), T('parquet_r', 1.7, 1.7, false), T('table', 1.1, 2.2), T('table_n', 1.1, 2.2, false), T('table_r', 1.1, 2.2, false), T('leather', 0.35), T('leather_n', 0.35, 0.35, false), T('key', 0.44, 0.22), T('key_n', 0.44, 0.22, false), T('glass', 1.05), loadLight(url('light.webp'))]) as Promise<THREE.Texture[]>
+}
+export async function buildGrand(scene: THREE.Scene, small: boolean, aniso: number, surface: Promise<THREE.Texture[]>, progress: (n: number) => void): Promise<Grand> {
+  const [floor, aisle, rough, step, paint, paintN, plaster, plasterN, wood, woodN, parquet, parquetN, parquetR, table, tableN, tableR, leather, leatherN, key, keyN, glass] = await surface
   progress(0.4); aisle.offset.x = 0.5
   const std = (o: THREE.MeshStandardMaterialParameters) => lit(new THREE.MeshStandardMaterial(o)), N = (n: number) => new THREE.Vector2(n, n)
   const M: Record<Mat, THREE.Material> = {
@@ -92,14 +97,14 @@ export async function buildGrand(scene: THREE.Scene, small: boolean, aniso: numb
   const wallOf = (id: string, title: string, list: Entry[], b: number) => { const z = bayZ(b) - BW / 2, x = WALL; F.box('wood', 0.06, 1.0, BW * 2 - 0.5, x - 0.04, 0.5, z); F.box('wood', 0.1, 0.05, BW * 2 - 0.46, x - 0.06, 1.02, z); sign(board(1000, 130, [[title, 1]]), 3.4, 0.442, x - 0.05, 3.25, z, -Math.PI / 2, 0.55); const W = Math.min(1.32, (BW * 2 - 0.8) / list.length)
     list.forEach((e, i) => { const zz = z + (i - (list.length - 1) / 2) * W, w = 0.92, hh = 1.288, m = std({ map: null, color: new THREE.Color(1.7, 1.7, 1.7), roughness: 0.3 }); const p = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), m); const t = tex(drawSide(e.book, 0, small ? 0.26 : 0.4)); t.anisotropy = aniso; m.map = t; if (!isFull(e.book.id)) void need([e.book.id], 20000).then(() => { const u = tex(drawSide(e.book, 0, small ? 0.26 : 0.4)); u.anisotropy = aniso; m.map = u; t.dispose() }); p.position.set(x - 0.055, 2.05, zz); p.rotation.y = -Math.PI / 2; p.userData.poster = e.book.id; g.add(p); hits.push(p); for (const [a, bb, cc, d] of [[w + 0.12, 0.06, 0, hh / 2 + 0.03], [w + 0.12, 0.06, 0, -hh / 2 - 0.03]]) F.box('gold', 0.05, bb, a, x - 0.04, 2.05 + d, zz + cc); for (const k of [-1, 1]) F.box('gold', 0.05, hh + 0.02, 0.06, x - 0.04, 2.05, zz + k * (w / 2 + 0.03)) }) }
   wallOf('featured', 'Featured Comics', FEATURED, 8); wallOf('arrivals', 'New Arrivals', ARRIVALS, 10); wallOf('popular', 'Popular Comics', POPULAR, 12)
-  soft.push(await furnish(g, F, small))
+  const { shades, later } = furnish(g, F, small); soft.push(shades)
   for (const [m, geo] of F.merged()) g.add(mesh(geo, m))
   /* ---------- lifts ---------- */
   M.brass.side = THREE.DoubleSide; M.cabin.side = THREE.DoubleSide; const lifts = [-1, 1].map(s => new Lift(g, s, M, std)); progress(0.95)
   const upgrade: BookObj[] = []; let busy = false
   const pump = async () => { const b = upgrade.shift(); if (!b) { busy = false; return } await need([b.id], 6000); if (!b.fine) { b.fine = true; const old = b.face.map; b.face.map = tex(cover(b.id)); b.face.map.anisotropy = aniso; old?.dispose() } setTimeout(() => void pump(), 40) }
   const detail = (f: number) => { now = f; dress(); if (!stock[f]) void fillFloor(f); upgrade.unshift(...books.filter(b => b.floor === f && !b.fine)); if (!busy) { busy = true; void pump() } }
-  return { group: g, books, bayHits, hits, lifts, mats: M, cover, detail, show: (f, b) => void show(f, b), tick, close: () => close, filling: () => stock.some(q => q && !q.done), soft }
+  return { group: g, books, bayHits, hits, lifts, mats: M, cover, detail, show: (f, b) => void show(f, b), tick, close: () => close, filling: () => stock.some(q => q && !q.done), soft, later }
 }
 /** A closed comic with three materials: boards, page edges, front. */
 function slab() { const q = FRONT, pt = q.attributes.part.array, g = new THREE.BufferGeometry(), sets: number[][] = [[], [], []]; for (let i = 0; i < pt.length; i++) sets[pt[i] === 0 ? 2 : pt[i] === 1 ? 0 : 1].push(i); const ord = sets.flat(); for (const k of ['position', 'normal', 'uv'] as const) { const a = q.attributes[k]; g.setAttribute(k, new THREE.Float32BufferAttribute(ord.flatMap(i => Array.from({ length: a.itemSize }, (_, j) => a.array[i * a.itemSize + j])), a.itemSize)) } g.translate(0, -0.5, -0.5); g.scale(1.06, 1.484, 0.13); g.addGroup(0, sets[0].length, 0); g.addGroup(sets[0].length, sets[1].length, 1); g.addGroup(sets[0].length + sets[1].length, sets[2].length, 2); return g }

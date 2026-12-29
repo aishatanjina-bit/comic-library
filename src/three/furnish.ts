@@ -31,7 +31,8 @@ export function lampShades(parent: THREE.Object3D, at: [number, number, number, 
   const outer = glassM(); for (const m of [outer, innerM()]) { const im = new THREE.InstancedMesh(SHADE, m, at.length); at.forEach(([x, y, z, r], i) => im.setMatrixAt(i, place(x, y + 0.335, z, r))); im.computeBoundingSphere(); parent.add(im) } return outer
 }
 
-export async function furnish(g: THREE.Group, F: Parts, small: boolean) {
+/** Joinery at once; the photographed pieces walk in when they have arrived (`later`), so nobody waits outside for a vase. */
+export function furnish(g: THREE.Group, F: Parts, small: boolean) {
   const b = soft(F), chairs: THREE.Matrix4[] = [], lamps: [number, number, number, number][] = [], jig = (i: number, k: number) => (Math.sin(i * 12.9898) * 43758.5453 % 1) * k; let n = 0
   /* the four long tables */
   for (const [x, z] of GRAND_TABLES) {
@@ -60,5 +61,5 @@ export async function furnish(g: THREE.Group, F: Parts, small: boolean) {
   jobs.push(stand(g, 'bust', [place(-3.4, 1.052, -22.35, 0.35, 1.25)]), stand(g, 'horse', [place(3.4, 1.052, -22.35, -0.5, 2.6)]))
   /* two old paintings on the landing of the great stair, lit from above */
   jobs.push(stand(g, 'frame', [place(0, 5.15, -50.52, 0, [3.6, 3.6, 2.5])]))
-  await Promise.all(jobs.map(j => j.catch(e => console.warn('furniture', e)))); return M
+  return { shades: M, later: Promise.all(jobs.map(j => j.catch(e => console.warn('furniture', e)))) }
 }

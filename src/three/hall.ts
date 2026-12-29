@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { buildEntrance, type Entrance } from './entrance'
-import { buildGrand, type Grand } from './grand'
+import { buildGrand, surfaces, type Grand } from './grand'
 
 export interface Hall { scene: THREE.Scene; grand: Grand; front: Entrance; doors: THREE.Group[]; lights: { sun: THREE.DirectionalLight; reader: THREE.SpotLight; amb: THREE.HemisphereLight }; cover(id: string): HTMLCanvasElement }
 
@@ -27,8 +27,9 @@ export class Builder {
 }
 export async function buildHall(small: boolean, aniso: number, progress: (n: number) => void): Promise<Hall> {
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#cfd6da'); scene.fog = new THREE.FogExp2('#cdbfa8', 0.0014)
+  const surface = surfaces(aniso); surface.catch(() => { })
   const front = await buildEntrance(scene, small, aniso); progress(0.3)
-  const grand = await buildGrand(scene, small, aniso, n => progress(0.3 + n * 0.68))
+  const grand = await buildGrand(scene, small, aniso, surface, n => progress(0.3 + n * 0.68))
   /* ---------- light ---------- */
   const amb = new THREE.HemisphereLight('#ffe6c8', '#3a3029', 0.05); scene.add(amb)
   const sun = new THREE.DirectionalLight('#ffe9cd', 0); sun.position.set(0.3, 1, -0.22).normalize().multiplyScalar(40).add(new THREE.Vector3(0, 8, -25)); sun.target.position.set(0, 8, -25); sun.castShadow = true; sun.shadow.mapSize.setScalar(small ? 2048 : 4096); Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 5, far: 75 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04; sun.shadow.autoUpdate = false; sun.shadow.needsUpdate = true; scene.add(sun, sun.target)
