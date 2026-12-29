@@ -53,3 +53,15 @@ One browser is one visitor, however many tabs are open. To meet yourself, use a 
 | Database row, and reading tables that count past seven turns | `supabase/update-3.sql` (run once on a project from before) |
 
 The files are part of the website, not of Supabase Storage: its bucket takes pictures up to 8 MB from creators. Until `update-3.sql` has run, a published comic can be read, but its place is not kept and it cannot be chosen at a reading table.
+
+## The way up to the library
+
+The first screen is a photograph of the outside (made with ChatGPT by the site's owner), laid out in depth so that the eye can walk up the path; the doors of the photograph end exactly where the 3D entrance shows its own.
+
+| What | Where |
+|---|---|
+| Depths, the walk and the shader | `src/arrival/scene.ts` (runs in `worker.ts`, so it stays smooth while the library loads) |
+| The screen: first picture, loading percentage, "Go to the entrance" | `src/arrival/Arrival.tsx` |
+| Pictures: `-first` as taken, `-front` trees, lamps, benches, sign, `-back` what is behind them, `-mask`, `path` | `public/arrival` |
+
+Not shown when the address leads to a shelf, floor, table, the café or a page (`#...`), nor when leaving the hall. With reduced motion it is a still picture.

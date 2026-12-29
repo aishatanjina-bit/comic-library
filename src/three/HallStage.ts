@@ -153,6 +153,8 @@ export class HallStage {
     let half = false; st(1.3 + n * 1.5, t => { const e = ease(t) * 0.5 + t * t * (3 - 2 * t) * 0.5, y = y0 + (y1 - y0) * e; lift.set(y, 0, -1); this.pos.y = y + EYE + Math.sin(this.time * 21) * 0.0015; let at = 0; for (let i = 0; i < 3; i++) if (y >= FY[i]) at = i + clamp((y - FY[i]) / (FY[i + 1] - FY[i]), 0, 1); lift.show(at, to); if (!half && t > 0.55) { half = true; this.setFloor(to) } }, [P, 0.06])
     st(1.1, t => { this.pos.y = y1 + EYE; lift.set(y1, t, to) }, [P, 0], () => { lift.show(to, -1); this.setFloor(to) }); st(1.4, t => { this.pos.lerpVectors(b, a, ease(t)); this.pos.y = y1 + EYE; lift.lamp.intensity = 1.9 * (1 - t) }, [P, 0]); this.steps.push({ dur: 0.01, run: () => { lift.shut = true }, look: () => null })
   }
+  /** The doorway of the entrance on the screen, in CSS pixels: middle, half the distance between the outer columns, half the doors, their foot, the underside of the beam. */
+  doorway() { const c = this.camera, r = this.renderer.domElement, w = r.clientWidth, h = r.clientHeight, at = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(c); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h] }; c.updateMatrixWorld(); const m = at(0, 0, 0.1), o = at(4.02, 3, 0.62), d = at(1.65, 1.5, 0.1), b = at(0, 6.04, 0.9); return { x: m[0], col: o[0] - m[0], half: d[0] - m[0], foot: m[1], beam: b[1] } }
   pause(p: boolean) { this.paused = p; if (!p) this.last = performance.now() }
   seat(list: Session[]) { this.tables.set(list) }
   /** Lift the comic somebody searched for off the shelf and light it. */

@@ -4,6 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { HallStage, type Spot, type TableSpot, type Trip, type View } from './three/HallStage'
 import { BookStage } from './three/BookStage'
 import { BOOKS, leavesOf, pagesOf, type Book } from './data/books'
+import { Arrival } from './arrival/Arrival'
 import { AboutComic } from './library/About'
 import { DEPARTMENTS, FLOORS, bayInfo, entryOf, inDept, onBay, shelfCode, type Entry, type Query } from './library/catalogue'
 import { PLACES, WALL, ZB, canStand } from './library/plan'
@@ -52,6 +53,8 @@ export default function App() {
   const hall = useRef<HallStage | null>(null), stage = useRef<BookStage | null>(null)
   const [load, setLoad] = useState(0), [failed, setFailed] = useState(false)
   const [screen, setScreen] = useState<Screen>(() => pendingSeat() || location.hash === '#reading-room' ? 'table' : location.hash === '#coffee' ? 'cafe' : fromHash() ? 'shelf' : hashFloor() !== null ? 'walk' : 'gate'), [shelf, setShelf] = useState(() => fromHash() ?? { floor: 0, bay: baysOn(0)[0] })
+  /** The walk up the garden path, before the entrance; only when the site is opened at its front door. */
+  const [arriving, setArriving] = useState(() => screen === 'gate' && !location.hash)
   const [hoverB, setHoverB] = useState<string | null>(null), [hint, setHint] = useState(''), [vol, setVol] = useState<{ s: Series; vol: number; x: number; y: number; h: number } | null>(null), [copy, setCopy] = useState<{ s: Series; vol: number } | null>(null), [near, setNear] = useState<{ dept: string; bay: number } | null>(null), [trip, setTrip] = useState<Trip | null>(null), [sheet, setSheet] = useState<Sheet>(null), [query, setQuery] = useState<Partial<Query>>({}), [find, setFind] = useState<{ e: Entry; stage: 'found' | 'going' | 'there' } | null>(null), [pref, setPref] = useState(prefs), [spot, setSpot] = useState<Spot>({ floor: 0, x: 0, z: -2.6, yaw: 0 })
   const [book, setBook] = useState<Book | null>(null), [phase, setPhase] = useState<'shelf' | 'preview' | 'reading' | 'after' | 'leaving'>('shelf')
   const [turned, setTurned] = useState(0), [side, setSide] = useState<'left' | 'right'>('right'), [bare, setBare] = useState(false)
@@ -152,7 +155,11 @@ export default function App() {
   const giveRoom = useCallback((top: number, side: number) => stage.current?.setRoom(top, side), [])
   useEffect(() => { stage.current?.setBeside(wide ? 440 : 0) }, [wide, phase]); useEffect(() => { if (phase !== 'reading') setJournal(null) }, [phase])
   // a page chosen in My Notes: come in if need be, take the book and leaf to the place
-  useEffect(() => { if (!ready) return; const f = () => { const w = wanted(), b = w && BOOKS.find(q => q.id === w.id), h = hall.current; if (!w || !b || !h) return; setTimeout(() => { if (live.current.phase !== 'shelf') return; if (live.current.screen === 'gate') { h.place({ at: 'walk' }); setScreen('walk') } h.pause(false); origin.current = offstage; hold(b, offstage(), true); setTimeout(() => { if (live.current.phase !== 'reading') return; if (w.page) stage.current?.toPage(w.page); setJournal(w.note) }, h.calm ? 400 : 2300) }, 350) }; f(); return onAsked(f) }, [ready, hold])
+  useEffect(() => { if (!ready) return; const f = () => { const w = wanted(), b = w && BOOKS.find(q => q.id === w.id), h = hall.current; if (!w || !b || !h) return; setTimeout(() => { if (live.current.phase !== 'shelf') return; if (live.current.screen === 'gate') { setArriving(false); h.place({ at: 'walk' }); setScreen('walk') } h.pause(false); origin.current = offstage; hold(b, offstage(), true); setTimeout(() => { if (live.current.phase !== 'reading') return; if (w.page) stage.current?.toPage(w.page); setJournal(w.note) }, h.calm ? 400 : 2300) }, 350) }; f(); return onAsked(f) }, [ready, hold])
+  useEffect(() => { if (ready && arriving) hall.current?.pause(true) }, [ready, arriving])
+  const wake = useCallback(() => hall.current?.pause(false), []), arrived = useCallback(() => { hall.current?.pause(false); setArriving(false) }, [])
+  /** Where the doorway of the entrance stands on the screen, for the photograph to meet it. */
+  const doorway = useCallback(() => hall.current?.doorway() ?? null, [])
   const enter = () => { setScreen('entering'); const h = hall.current!; if (h.calm) { h.place({ at: 'walk' }); setScreen('walk') } else h.go({ at: 'entering' }) }
   const open = (page = 0) => { setPhase('reading'); stage.current?.open(); if (page > 1) setTimeout(() => { if (live.current.phase === 'reading') stage.current?.toPage(page) }, hall.current?.calm ? 200 : 1500) }
   const full = async () => {
@@ -196,9 +203,12 @@ export default function App() {
         <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at 50% 45%, transparent 62%, rgba(12, 11, 10,.3))' }} />
         <motion.div className="pointer-events-none absolute inset-0 bg-ink" initial={false} animate={{ opacity: ready && !veil ? 0 : 1 }} transition={{ duration: veil ? 0.35 : 1.6 }} />
 
+        {/* the way up to it */}
+        <AnimatePresence>{arriving && <Arrival load={load} ready={ready} failed={failed} doorway={doorway} wake={wake} onDone={arrived} />}</AnimatePresence>
+
         {/* entrance */}
         <AnimatePresence>
-          {(screen === 'gate') && (
+          {screen === 'gate' && !arriving && (
             <motion.main key="gate" className="absolute inset-0 flex flex-col items-center justify-end px-5 pb-[max(5vh,28px)] text-center" style={{ background: 'linear-gradient(transparent 52%, rgba(15, 14, 12,.62) 78%, rgba(15, 14, 12,.84))' }} exit={{ opacity: 0, y: 24, transition: { duration: 0.8 } }}>
               <motion.h1 {...rise(0.1)} className="t-hero m-0 font-display font-medium text-[#f3ead8]" style={{ textShadow: '0 1px 2px rgba(0,0,0,.6), 0 0 22px rgba(0,0,0,.45)' }}>THE COMIC LIBRARY</motion.h1>
               <motion.p {...rise(0.35)} className="t-lead mt-3 mb-6 max-w-[34ch] font-serif font-semibold text-cream sm:max-w-none">“Every Book Holds a World. Every World Has a Story.”</motion.p>
