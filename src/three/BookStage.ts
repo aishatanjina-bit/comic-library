@@ -37,7 +37,7 @@ export class BookStage {
   turned = 0; focus: 'left' | 'right' = 'right'; private fx = 0
   private drag: { leaf: Leaf; dir: 1 | -1; x0: number; moved: number; vx: number; lx: number; lt: number } | null = null
   private tap: { x: number; y: number; id: number } | null = null; private peek = 0; private peekLeaf: Leaf | null = null; private mouse = { x: 0, y: 0 }
-  private D = 6; private texScale: number; bare = false; private keepTop = 0; private keepSide = 0
+  private D = 6; private texScale: number; bare = false; private keepTop = 0; private keepSide = 0; private beside = 0
   readonly calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(private canvas: HTMLCanvasElement, private cb: Callbacks) {
@@ -68,8 +68,8 @@ export class BookStage {
   private at(px: number, py: number) { return [(px - this.w / 2) / this.ppu, (this.h / 2 - py) / this.ppu] }
   private previewPose(): Pose { const p = this.portrait, hpx = p ? Math.min(this.h * 0.4, this.w * 0.86) : Math.min(this.h * 0.68, this.w * 0.46), [x, y] = this.at(p ? this.w / 2 : this.w * 0.29, p ? this.h * 0.29 : this.h * 0.5); return { x, y, s: hpx / H / this.ppu, rx: 0.02, ry: 0.34, rz: -0.02 } }
   private readPose(): Pose {
-    const top = this.bare ? 14 : Math.max(this.keepTop, this.portrait ? 60 : 30), bot = this.bare ? 14 : this.portrait ? 92 : 80, aw = this.portrait ? this.w - 20 : this.w - Math.max(40, this.bare ? 0 : this.keepSide * 2), ah = this.h - top - bot, s = Math.min(ah / (H * 1.03), aw / (this.portrait ? 1.03 : 2.08)) / this.ppu
-    const [, y] = this.at(0, top + ah / 2); return { x: 0, y, s, rx: this.portrait ? 0 : -0.07, ry: 0, rz: 0 }
+    const top = this.bare ? 14 : Math.max(this.keepTop, this.portrait ? 60 : 30), bot = this.bare ? 14 : this.portrait ? 128 : 80, aw = this.portrait ? this.w - 20 : this.w - Math.max(40, this.bare ? 0 : this.beside ? this.beside + 48 : this.keepSide * 2), ah = this.h - top - bot, s = Math.min(ah / (H * 1.03), aw / (this.portrait ? 1.03 : 2.08)) / this.ppu
+    const [x, y] = this.at((this.w - (this.bare || this.portrait ? 0 : this.beside)) / 2, top + ah / 2); return { x, y, s, rx: this.portrait ? 0 : -0.07, ry: 0, rz: 0 }
   }
   private moveTo(p: Pose, d: number, done?: () => void) { this.a = { ...this.pose }; this.b = p; this.pt = 0; this.pd = this.calm ? 0.01 : d; this.pend = done; this.start() }
 
@@ -94,6 +94,8 @@ export class BookStage {
   }
   /** Leave space around the book for the host's controls. */
   setRoom(top: number, side: number) { if (top === this.keepTop && side === this.keepSide) return; this.keepTop = top; this.keepSide = side; if (this.mode === 'reading') this.moveTo(this.readPose(), 0.45) }
+  /** Something lies to the right of the book: move over and use what is left. */
+  setBeside(w: number) { if (w === this.beside) return; this.beside = w; if (this.mode === 'reading') this.moveTo(this.readPose(), 0.45) }
   setBare(v: boolean) { this.bare = v; if (this.mode === 'reading') this.moveTo(this.readPose(), 0.45) }
   /** Next (1) or previous (-1). On narrow screens this first slides across the spread. */
   step(dir: 1 | -1) {
@@ -101,6 +103,9 @@ export class BookStage {
     if (this.canSlide(dir)) { if (dir > 0 && this.focus === 'left') return this.look('right'); return this.look('left') }
     this.turn(dir)
   }
+  /** Leaf through to a page. On a phone the right half of the spread comes into view. */
+  toPage(p: number) { if (this.mode !== 'reading') return; const goal = Math.max(1, Math.min(LEAVES - 1, Math.floor(p / 2) + 1)), job = ++this.leafing, on = () => { if (job !== this.leafing || this.mode !== 'reading') return; if (this.turned === goal) { if (this.portrait && goal > 1 && goal < LEAVES) this.look(p % 2 ? 'right' : 'left'); return } this.turn(this.turned < goal ? 1 : -1); setTimeout(on, this.calm ? 0 : 150) }; on() }
+  private leafing = 0
   /** Endpapers are skipped on narrow screens. */
   private canSlide(dir: number) { return this.portrait && (dir > 0 ? this.focus === 'left' && this.turned > 0 && this.turned < LEAVES - 1 : this.focus === 'right' && this.turned > 1 && this.turned < LEAVES) }
   private look(s: 'left' | 'right') { this.focus = s; this.cb.onTurn(this.turned, s); this.start() }

@@ -12,7 +12,7 @@ export const useRoute = () => useSyncExternalStore(f => { subs.add(f); return ()
 export const href = (path: string, query?: Record<string, string>) => '#' + path + (query ? '?' + new URLSearchParams(query) : '')
 export function go(path: string, query?: Record<string, string>, replace = false) { const u = href(path, query); if (replace) { history.replaceState(null, '', u); read() } else location.hash = u }
 /** Only our own pages may be a place to come back to. */
-export const safeNext = (n: string | null) => n && /^\/(for-creators|become-a-creator|creator\/studio(\/[a-z]+)?|staff\/orders|comic\/[a-z0-9-]+)$/.test(n) ? n : HOME
+export const safeNext = (n: string | null) => n && /^\/(for-creators|become-a-creator|creator\/studio(\/[a-z]+)?|staff\/orders|me|notes|comic\/[a-z0-9-]+)$/.test(n) ? n : HOME
 /** Back into the library, to the spot the visitor left. */
 let left = ''; addEventListener('hashchange', e => { const o = new URL(e.oldURL).hash; if (!o.startsWith('#/') && location.hash.startsWith('#/')) left = o })
 export const toLibrary = () => { location.hash = left || '' }

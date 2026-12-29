@@ -10,7 +10,7 @@ import { Cover } from './Cover'
 import { FloorPlan } from './FloorPlan'
 
 export const Icon = ({ d }: { d: string }) => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
-export const I = { exit: 'M14 4H6v16h8M10 12h11M17 8l4 4-4 4', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', up: 'M5 15l7-7 7 7', down: 'M5 9l7 7 7-7', close: 'M6 6l12 12M18 6L6 18', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', unfull: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5', find: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13M15.5 15.5L20 20', map: 'M9 4L3.5 6.5v13L9 17l6 3 5.5-2.5v-13L15 7zM9 4v13M15 7v13', tune: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4' }
+export const I = { notes: 'M6 3h10l3 3v15H6zM9.5 9h6M9.5 13h6M9.5 17h3.500', exit: 'M14 4H6v16h8M10 12h11M17 8l4 4-4 4', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', up: 'M5 15l7-7 7 7', down: 'M5 9l7 7 7-7', close: 'M6 6l12 12M18 6L6 18', full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', unfull: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5', find: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13M15.5 15.5L20 20', map: 'M9 4L3.5 6.5v13L9 17l6 3 5.5-2.5v-13L15 7zM9 4v13M15 7v13', tune: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4' }
 const load = (): string[] => { try { return JSON.parse(localStorage.getItem('comic-library-searches') ?? '[]') as string[] } catch { return [] } }, keep = (l: string[]) => { try { localStorage.setItem('comic-library-searches', JSON.stringify(l)) } catch { /* private mode */ } }
 const count = (n: number) => `${n} ${n === 1 ? 'comic' : 'comics'}`
 /** A full-page panel that keeps the keyboard inside and gives focus back. */

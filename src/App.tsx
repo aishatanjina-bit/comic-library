@@ -14,6 +14,8 @@ import { pageText } from './art/pages'
 import { fontsReady } from './fonts'
 import { Afterword, ReadersNotes } from './notes/Afterword'
 import { useNotes } from './notes/store'
+import { Journal } from './notes/Journal'
+import { onAsked, useBookNotes, wanted } from './backend/notes'
 import { LiveRoom, pendingSeat } from './live/LiveRoom'
 import { change, depart, live as room, useLive } from './live/store'
 import { TABLES } from './live/types'
@@ -144,7 +146,11 @@ export default function App() {
   }, [phase, turned])
   const backToComic = useCallback(() => { hall.current?.hideDesk(); hall.current?.pause(true); setPhase('reading'); setTurned(LAST - 1); stage.current?.step(-1) }, [])
   const deskRect = useCallback(() => hall.current?.deskRect() ?? null, []), deskView = useCallback((v: 'desk' | 'write', hold: boolean) => hall.current?.deskView(v, hold), [])
+  const [journal, setJournal] = useState<string | null>(null), own = useBookNotes().list, wide = !!journal && innerWidth >= 900
   const giveRoom = useCallback((top: number, side: number) => stage.current?.setRoom(top, side), [])
+  useEffect(() => { stage.current?.setBeside(wide ? 440 : 0) }, [wide, phase]); useEffect(() => { if (phase !== 'reading') setJournal(null) }, [phase])
+  // a page chosen in My Notes: come in if need be, take the book and leaf to the place
+  useEffect(() => { if (!ready) return; const f = () => { const w = wanted(), b = w && BOOKS.find(q => q.id === w.id), h = hall.current; if (!w || !b || !h) return; setTimeout(() => { if (live.current.phase !== 'shelf') return; if (live.current.screen === 'gate') { h.place({ at: 'walk' }); setScreen('walk') } h.pause(false); origin.current = offstage; hold(b, offstage(), true); setTimeout(() => { if (live.current.phase !== 'reading') return; if (w.page) stage.current?.toPage(w.page); setJournal(w.note) }, h.calm ? 400 : 2300) }, 350) }; f(); return onAsked(f) }, [ready, hold])
   const enter = () => { setScreen('entering'); const h = hall.current!; if (h.calm) { h.place({ at: 'walk' }); setScreen('walk') } else h.go({ at: 'entering' }) }
   const open = () => { setPhase('reading'); stage.current?.open() }
   const full = async () => {
@@ -289,18 +295,21 @@ export default function App() {
         <motion.div className="pointer-events-none absolute inset-0" initial={false} animate={{ opacity: dusk ? 1 : 0 }} transition={{ duration: dusk ? 1 : 1.5, ease: dusk ? 'easeIn' : 'easeOut' }} style={{ background: 'radial-gradient(ellipse at 50% 46%, #fff0c4, #f3b257 34%, #9a4a16 72%, #3a1608)' }} aria-hidden="true" />
         <AnimatePresence>{notes && book && <ReadersNotes book={book} onClose={() => setNotes(false)} />}</AnimatePresence>
 
+        <AnimatePresence>{journal && reading && book && <Journal key={journal + book.id} book={book} page={typeof pages === 'string' ? null : single ? (p => p >= 1 && p <= PAGES ? p : null)(side === 'left' ? turned * 2 - 2 : turned * 2 - 1) : pages[0] ?? null} start={journal} onGo={p => stage.current?.toPage(p)} onClose={() => setJournal(null)} />}</AnimatePresence>
+
         {/* reader */}
         <AnimatePresence>
           {reading && book && (
             <motion.section key="reader" {...fade} transition={{ duration: 0.5, delay: 0.5 }} aria-label={`Reading ${book.title}`} className="pointer-events-none absolute inset-0">
-              <div className={`absolute top-1 right-1 flex sm:top-3 sm:right-3 ${bare ? 'opacity-60' : ''}`}>
+              <div className={`reader-tools absolute top-1 right-1 flex sm:top-3 sm:right-3 ${bare ? 'opacity-60' : ''}`} hidden={!!journal && !wide} style={wide ? { right: 452 } : undefined}>
                 <button className="link lit pointer-events-auto" aria-label={bare ? 'Leave fullscreen' : 'Fullscreen'} title={bare ? 'Leave fullscreen' : 'Fullscreen'} onClick={full}><Icon d={bare ? I.unfull : I.full} /></button>
                 <button className="link lit t-ui pointer-events-auto flex items-center gap-1.5 font-semibold" aria-label="Close book" title="Close book" onClick={putBack}>{!bare && 'Close book'}<Icon d={I.close} /></button>
               </div>
-              {!bare && <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              {!bare && <div className="reader-foot absolute inset-x-0 bottom-0 flex items-center justify-center gap-3 pb-[max(1rem,env(safe-area-inset-bottom))]" hidden={!!journal && !wide} style={wide ? { right: 440 } : undefined}>
                 <button className="link pointer-events-auto" aria-label="Previous page" disabled={!canBack} onClick={() => stage.current?.step(-1)}><Icon d={I.left} /></button>
                 <span className="t-ui min-w-[11.5em] text-center tabular-nums">{label}</span>
                 <button className="link pointer-events-auto" aria-label="Next page" disabled={!canNext} onClick={() => stage.current?.step(1)}><Icon d={I.right} /></button>
+                {online && !copy && !journal && <span className="reader-notes"><button className="link lit t-ui pointer-events-auto flex items-center gap-1.5 font-semibold" title="Add Note" onClick={() => setJournal('new')}><Icon d={PEN} /><span>Add Note</span></button><button className="link lit t-ui pointer-events-auto flex items-center gap-1.5 font-semibold" title="Notes for This Book" onClick={() => setJournal('list')}><Icon d={I.notes} /><span>My notes</span>{(k => k ? <span>{k}</span> : null)(own.filter(n => n.bookId === book.id && (n.title.trim() || n.content.trim())).length)}</button></span>}
               </div>}
               <p className="sr-only" aria-live="polite" lang={book.lang}>{typeof pages === 'string' ? pageText(book, turned === 0 ? 0 : PAGES + 1) : pages.map(p => pageText(book, p)).join(' ')}</p>
             </motion.section>)}

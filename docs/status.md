@@ -24,3 +24,18 @@ Checked on 29 December 2026 with several browsers against the project's own migr
 - **No reporting or moderation page** beyond blocking a reader.
 - **No real kitchen** receives the orders, and the site says so.
 - Position and orientation are what each browser says they are. A cheater could stand in a wall; they cannot read, sit, write or publish as somebody else.
+
+## After the first release
+
+Run `supabase/update-2.sql` once in the SQL Editor on a project that was set up before 30 December 2026. New projects get everything from `setup.sql`.
+
+| What | Where |
+|---|---|
+| One place per visitor: seat, position and cup come from the visitor's own Presence entry; a seat row only counts while its owner confirms it | `src/backend/presence.ts`, `src/live/supabase.ts` |
+| Leaving | `leaveLibrary` in `src/App.tsx` |
+| Orders move on by themselves (`order_step`) | `src/cafe/orders.ts` |
+| Conversations with an id of their own, messages with a recipient | `20261229000006_conversations.sql` |
+| Private book notes | `src/backend/notes.ts`, `src/notes/Journal.tsx`, `src/creators/MyNotes.tsx` |
+
+One browser is one visitor, however many tabs are open. To meet yourself, use a second browser, a private window or a phone. Two private windows of the same browser share one visitor too.
+
