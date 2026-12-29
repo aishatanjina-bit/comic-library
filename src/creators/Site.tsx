@@ -14,7 +14,6 @@ import { Staff } from './Staff'
 import { HOME, STUDIO, go, safeNext, useRoute, type Route } from './route'
 import { Studio } from './Studio'
 import './creators.css'
-const Check = lazy(() => import('./Check').then(m => ({ default: m.Check })))
 const still = (n: string) => `${import.meta.env.BASE_URL}creators/${n}.webp`
 /** Everything outside the 3D library. */
 export function Site({ route }: { route: Route }) {
@@ -31,7 +30,7 @@ export function Site({ route }: { route: Route }) {
   useEffect(() => { document.title = (studio ? 'Creator Studio' : p === '/sign-in' ? 'Sign in' : p === '/notes' ? 'My Notes' : p === '/me' ? 'Your card' : p === '/staff/orders' ? 'Coffee orders' : p === '/become-a-creator' ? 'Become a creator' : comic ? 'Reading' : 'For Creators') + ' | The Comic Library'; return () => { document.title = 'The Comic Library' } }, [p, studio, comic])
   const wait = <main className="narrow"><p role="status" className="t-lead">One moment.</p></main>
   return <div ref={box} className="site"><header className="site-top"><Back /><nav aria-label="Creators"><Go to={HOME} aria-current={p === HOME ? 'page' : undefined}>For Creators</Go><AccountMenu /></nav></header>
-    {studio ? status === 'ready' && account?.role === 'creator' ? <Studio path={p} edit={route.query.get('comic')} /> : wait : p === '/sign-in' ? status === 'loading' || account ? wait : online ? <Door next={next} /> : <SignIn next={next} /> : p === '/routing-check' && online ? <Suspense fallback={wait}><Check /></Suspense> : p === '/staff/orders' && online ? <Staff /> : p === '/notes' && online ? <MyNotes /> : p === '/me' && online ? <Card /> : p === '/new-password' && online ? <NewPassword /> : p === '/become-a-creator' ? status === 'ready' && account?.role === 'reader' ? <Become next={next} /> : wait : comic ? <Comic id={comic} /> : p === HOME ? <Landing /> : <main className="narrow"><h1 tabIndex={-1} className="t-title">There is no page here</h1><p className="t-lead">The address may have been mistyped.</p><p><Go to={HOME} className="plaque t-ui">Go to For Creators</Go></p></main>}
+    {studio ? status === 'ready' && account?.role === 'creator' ? <Studio path={p} edit={route.query.get('comic')} /> : wait : p === '/sign-in' ? status === 'loading' || account ? wait : online ? <Door next={next} /> : <SignIn next={next} /> : p === '/staff/orders' && online ? <Staff /> : p === '/notes' && online ? <MyNotes /> : p === '/me' && online ? <Card /> : p === '/new-password' && online ? <NewPassword /> : p === '/become-a-creator' ? status === 'ready' && account?.role === 'reader' ? <Become next={next} /> : wait : comic ? <Comic id={comic} /> : p === HOME ? <Landing /> : <main className="narrow"><h1 tabIndex={-1} className="t-title">There is no page here</h1><p className="t-lead">The address may have been mistyped.</p><p><Go to={HOME} className="plaque t-ui">Go to For Creators</Go></p></main>}
     <Footer /></div>
 }
 const STEPS = [['Make your account', 'Choose a pen name and tell readers a little about yourself.'], ['Upload your comic', 'Add a cover and your pages, then put them in order. Drafts stay private until you send them.'], ['We read it', 'A person at the library reads every comic and answers with a yes, or with notes on what to change.'], ['Readers find it', 'Your comic gets its own page, and the studio shows how far people read.']]
