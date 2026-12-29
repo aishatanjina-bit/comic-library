@@ -1,6 +1,13 @@
 import type { Cast } from '../art/kit'
-export interface Book { id: string; dept: string; title: string; author: string; desc: string; lang?: string; c: [string, string]; cover: [string, string]; cast: Cast; beats: string[] }
+export interface Book { id: string; dept: string; title: string; author: string; desc: string; lang?: string; c: [string, string]; cover: [string, string]; cast: Cast; beats: string[]; scan?: Scan; rights?: Rights }
+/** A real comic, read from pictures of its own pages. `pages` is what lies between the covers, numbered as printed. Heights are for a width of 1. */
+export interface Scan { dir: string; pages: number; page: number; cover: number; back: number }
+/** Whose work it is, and on what terms it is here. */
+export interface Rights { series: string; creator: string; license: string; short: string; licenseUrl: string; source: string; copyright: string }
 export const PAGES = 10
+export const pagesOf = (b?: Book | null) => b?.scan?.pages ?? PAGES
+/** Leaves in a book, covers included: also how often you turn to reach the end. */
+export const leavesOf = (b?: Book | null) => Math.ceil(pagesOf(b) / 2) + 2
 /** Title lettering, by department. */
 export const FONTS: Record<string, string> = { 'kids-family': 'DM Serif Display', 'comedy-life': 'DM Serif Display', 'manga-east-asian': 'Bebas Neue', 'superhero-western': 'Anton', 'fantasy-adventure': 'Cinzel', 'scifi-cyberpunk': 'Bebas Neue', 'mystery-thriller': 'Cormorant Garamond', 'horror-supernatural': 'Cormorant Garamond', 'romance-drama': 'Cormorant Garamond', 'action-martial': 'Anton', educational: 'Cinzel', 'folklore-mythology': 'Cinzel', 'special-collections': 'Cinzel' }
 
@@ -158,6 +165,11 @@ export const BOOKS: Book[] = [
   { id: 'wrong-wedding', dept: '', title: 'The Wrong Wedding', author: 'Priyanka Rao', c: ['#a4305a', '#ffe08a'], desc: 'Dev has eaten three plates, danced twice and given a speech. It is not his cousin’s wedding.', cover: ['palace.dusk', 'd:.42:1.2:u:o'],
     cast: { d: { person: { top: '#d9a03a', kind: 'tunic', low: '#f0e6d0', style: 'short', skin: '#9a6238' } }, b: { person: { top: '#c8202c', kind: 'sari', style: 'bun', skin: '#9a6238', trim: '#ffd24a' } } },
     beats: ['palace.dusk|d:.45:1.15:u|Dev arrived late, hungry and very well dressed.|', 'palace.dusk|d:.35:1:h|He had three plates of biryani.|d: Cousin has good taste.', 'palace.dusk|d:.35:1:u|He danced with somebody’s uncle.|', 'palace.dusk|d:.5:1.2:u|Then someone handed him a microphone.|d: I have known the groom since he was a baby!', 'palace.dusk|b:.35:1:h:o|The bride looked at the groom.|b: Who is that?', 'palace.dusk|d:.35:1:u|“He once ate a candle!” said Dev. “We love him.”|', 'palace.dusk|d:.35:1:h:o|His phone buzzed.|d: “Where ARE you? We are cutting the cake.”', 'palace.dusk|d:.35:1:d:o|Dev looked at the groom properly, for the first time.|', 'palace.dusk|d:.3:1.1:d:s b:.72:1.1:hf|“I am at the wrong wedding,” he told four hundred people.|', 'palace.dusk|b:.35:1:u|There was a silence. Then the bride laughed first.|b: He really did eat a candle!', 'palace.night|d:.35:1:u:x|They drove him to the right one, all four cars.|', 'palace.night|d:.3:1.1:u b:.72:1.1:uf|Both families still invite him to everything.|b: Speech! Speech!'] },
+
+  // A real, published comic. The original PDF lies beside its page pictures, and tools/pages_from_pdf.py makes the one from the other.
+  { id: 'potion-of-flight', dept: 'fantasy-adventure', title: 'The Potion of Flight', author: 'David Revoy', c: ['#2c86ad', '#ffe3a0'], desc: 'Pepper is a young witch with more ideas than patience, and Carrot is the cat who has to live with them. Together they brew potions, hunt for ingredients and enter a potion contest. The first eleven episodes of Pepper&Carrot, with a sketchbook at the back.', cover: ['sky.day', ''], cast: {}, beats: [],
+    scan: { dir: 'comics/potion-of-flight', pages: 71, page: 810 / 621, cover: 853 / 656, back: 853 / 636 },
+    rights: { series: 'Pepper&Carrot', creator: 'David Revoy', license: 'Creative Commons Attribution 4.0 International (CC BY 4.0)', short: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/', source: 'https://www.peppercarrot.com/', copyright: 'David Revoy' } }
 ]
 /** Split "scene|actors|caption|speaker: line" */
 export const parseBeat = (s: string) => { const [bg, actors, caption = '', say = ''] = s.split('|'); const m = say.match(/^(\w+):\s*(.*)$/); return { bg, actors, caption, who: m?.[1], line: m?.[2] ?? '' } }

@@ -1,3 +1,4 @@
+import { framed } from '../art/pages'
 import * as THREE from 'three'
 import type { Hall } from '../three/hall'
 import { tex, glow } from '../three/textures'
@@ -40,7 +41,7 @@ export class Tables {
   /** Where somebody who sits reading has put their cup. */
   cupOf(id: string) { for (const t of this.list) { const me = t.s?.reader.id === id, two = t.s?.guest?.id === id; if (me || two) { t.group.updateMatrixWorld(); return { p: new THREE.Vector3(t.side * -0.3, TOP + 0.0065, two ? 0.24 : -0.2).applyMatrix4(t.group.matrixWorld), yaw: 0.6, laid: true } } } return null }
   relight(g?: THREE.Object3D) { for (const q of g ? [g] : this.list.map(t => t.group)) litTree(q, this.env); this.arrived.forEach(o => this.tint(o)) }
-  private map(id: string) { let t = this.maps.get(id); if (!t) { const cv = this.hall.cover(id); t = tex(cv); this.maps.set(id, t) } return t }
+  private map(id: string) { let t = this.maps.get(id); if (!t) { const b = BOOKS.find(q => q.id === id), cv = this.hall.cover(id); t = tex(b ? framed(b, cv) : cv); this.maps.set(id, t) } return t }
   /** Seat, move and dismiss readers to match the room. */
   set(sessions: Session[]) {
     this.list.forEach((t, i) => {

@@ -39,3 +39,17 @@ Run `supabase/update-2.sql` once in the SQL Editor on a project that was set up 
 
 One browser is one visitor, however many tabs are open. To meet yourself, use a second browser, a private window or a phone. Two private windows of the same browser share one visitor too.
 
+
+## Published comics by other people
+
+| What | Where |
+|---|---|
+| The record: title, maker, license, shelf and collection | `src/data/books.ts` (`scan`, `rights`), `src/library/catalogue.ts` |
+| The original PDF, untouched | `public/comics/<id>/original.pdf` |
+| Page pictures in two sizes, made from it | `public/comics/<id>/m` and `/l`, by `tools/pages_from_pdf.py` |
+| Fetching pages as they are read | `src/art/scans.ts` |
+| The same 3D reader, with as many leaves as the book needs, zoom, and the maker's own colours | `src/three/BookStage.ts` |
+| About This Comic | `src/library/About.tsx` |
+| Database row, and reading tables that count past seven turns | `supabase/update-3.sql` (run once on a project from before) |
+
+The files are part of the website, not of Supabase Storage: its bucket takes pictures up to 8 MB from creators. Until `update-3.sql` has run, a published comic can be read, but its place is not kept and it cannot be chosen at a reading table.

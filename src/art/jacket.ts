@@ -1,5 +1,6 @@
 import { rng, type Ctx } from './kit'
 import { about, paint } from './paintings'
+import { coverNow, scanned } from './scans'
 /* Setting the type on front covers and spines. All lettering is live type over a painted picture. */
 export const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
 export const hex = (h: string): [number, number, number] => { const n = parseInt(h.slice(1, 7), 16); return [n >> 16, (n >> 8) & 255, n & 255] }, css = (c: number[], a = 1) => `rgba(${c.map(v => Math.round(Math.min(255, Math.max(0, v)))).join()},${a})`, lum = (c: number[]) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11
@@ -28,6 +29,8 @@ function lines(c: Ctx, t: string, font: string, maxW: number, maxH: number, px: 
 const spaced = (c: Ctx, t: string, x: number, y: number, k: number) => { const q = c as Ctx & { letterSpacing: string }; q.letterSpacing = `${k}px`; c.fillText(t, x + k / 2, y); q.letterSpacing = '0px' }
 /** A front cover, W by H. Returns false if there is no picture for it. */
 export function jacket(c: Ctx, W: number, H: number, b: Jacket): boolean {
+  // a real comic keeps its own cover, whole and without a word of ours on it
+  if (scanned(b.id)) { const i = coverNow(b.id); c.fillStyle = b.back; c.fillRect(0, 0, W, H); if (i) { const k = Math.min(W / i.width, H / i.height); c.drawImage(i, (W - i.width * k) / 2, (H - i.height * k) / 2, i.width * k, i.height * k) } return true }
   const A = about(b.id); if (!A) return false; const h = hash(b.id), v = (h >>> 9) % 4, font = faceOf(b.id, b.dept, b.lang), up = !b.lang && (CAPS.test(font) ? (h >>> 3) % 4 > 0 : (h >>> 3) % 5 === 0), panel = A.mode === 'L' && v === 3, left = v === 2, ph = H * 0.325, small = '600 Figtree', m = W * 0.075
   c.save(); if (panel) { const B = hex(b.back); c.fillStyle = css(B); c.fillRect(0, 0, W, H); paint(c, b.id, 0, 0.27, 1, 0.73, 0, ph, W, H - ph) } else if (!paint(c, b.id, 0, 0, 1, 1, 0, 0, W, H)) { c.fillStyle = b.back; c.fillRect(0, 0, W, H) }
   const g = panel ? lum(hex(b.back)) / 255 : A.mode === 'P' ? lum(hex(b.back)) / 255 : A.top, col = panel || A.mode === 'P' ? (Math.abs(lum(hex(b.ink)) / 255 - g) > 0.28 ? b.ink : g < 0.5 ? pale : night) : on(g, b.ink, b.back)

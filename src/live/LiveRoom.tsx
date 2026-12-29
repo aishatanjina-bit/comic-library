@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BOOKS, PAGES, type Book } from '../data/books'
+import { catalogued } from '../backend/progress'
+import { BOOKS, type Book } from '../data/books'
 import type { HallStage, TableSpot } from '../three/HallStage'
 import { PaperBack } from '../notes/parts'
 import { AVATARS, STATUS, TABLES, type Mode, type Session } from './types'
@@ -121,7 +122,7 @@ function Watch({ s, me, onLeave, onOpen }: { s: Session; me: string; onLeave(): 
   </motion.section>
 }
 
-const Shelf = ({ value, onChange }: { value: string; onChange(id: string): void }) => <div role="radiogroup" aria-label="Comic" className="pick-rail">{BOOKS.map(b => <label key={b.id} className="pick-book"><input type="radio" name="seat-book" checked={value === b.id} onChange={() => onChange(b.id)} aria-label={`${b.title}, ${b.author}`} /><Cover b={b} /></label>)}</div>
+const Shelf = ({ value, onChange }: { value: string; onChange(id: string): void }) => <div role="radiogroup" aria-label="Comic" className="pick-rail">{BOOKS.filter(b => !b.scan || catalogued(b.id)).map(b => <label key={b.id} className="pick-book"><input type="radio" name="seat-book" checked={value === b.id} onChange={() => onChange(b.id)} aria-label={`${b.title}, ${b.author}`} /><Cover b={b} /></label>)}</div>
 const Sheet = ({ children, label, onClose }: { children: React.ReactNode; label: string; onClose(): void }) => {
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose() } }; addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true) }, [onClose])
   return <motion.div role="dialog" aria-modal="true" aria-label={label} className="sheet-scroll z-20 bg-[rgba(9,4,2,.5)]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}><div className="sheet-wrap"><motion.div className="sheet" initial={{ y: 40, rotate: -1.5 }} animate={{ y: 0, rotate: 0, transition: { duration: 0.6, ease: EASE } }}><PaperBack />{children}</motion.div></div></motion.div>

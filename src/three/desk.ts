@@ -42,7 +42,7 @@ export class Desk {
   }
   /** Start the scene from the dark, with this comic lying on the desk. */
   begin(cover: HTMLCanvasElement | undefined, aspect: number) {
-    const mat = (this.comic.material as THREE.Material[])[2] as THREE.MeshStandardMaterial; if (cover) { mat.map?.dispose(); mat.map = tex(cover); mat.needsUpdate = true }
+    const mat = (this.comic.material as THREE.Material[])[2] as THREE.MeshStandardMaterial; if (cover) { this.comic.scale.z = Math.min(1, cover.height / cover.width / 1.4); mat.map?.dispose(); mat.map = tex(cover); mat.needsUpdate = true }
     this.view = 'desk'; this.age = 0; this.hold(false); this.aspect(aspect); const [p, l] = this.target(); this.pos.copy(p).add(V(0, 1.5, 2.2)); this.look.copy(l); if (this.calm) { this.pos.copy(p); this.age = 9 }
   }
   aspect(a: number) { this.camera.aspect = a; this.camera.updateProjectionMatrix() }

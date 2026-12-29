@@ -175,7 +175,7 @@ The Collector’s Butterflies|Library Studio|garden.day|kite|#e7dfc9|#2f4a3a|1`,
 }
 const dark = (h: string) => { const n = parseInt(h.slice(1), 16); return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) < 128 }
 export const SERIES: Series[] = [
-  ...CATALOGUE.map((e, i): Series => ({ id: e.book.id, dept: e.dept.id, title: e.series.length > 2 && !e.book.lang && i % 2 ? e.series : e.book.title, author: e.artist, back: e.book.c[0], ink: dark(e.book.c[0]) ? '#fff2d2' : '#22140c', vols: 2 + (e.reads % 6), book: e.book, reads: e.book.id })),
+  ...CATALOGUE.map((e, i): Series => ({ id: e.book.id, dept: e.dept.id, title: !e.book.scan && e.series.length > 2 && !e.book.lang && i % 2 ? e.series : e.book.title, author: e.artist, back: e.book.c[0], ink: dark(e.book.c[0]) ? '#fff2d2' : '#22140c', vols: e.book.scan ? 1 : 2 + (e.reads % 6), book: e.book, reads: e.book.id })),
   ...Object.entries(T).flatMap(([dept, t]) => t.split('\n').map((l, i): Series => { const [title, author, bg, actor, back, ink, v] = l.split('|'), id = 's-' + dept + i; return { id, dept, title, author, back, ink, vols: +v, book: { id, dept, title, author, desc: '', c: [back, ink], cover: [bg, `${actor}:${i % 3 === 0 ? '.62' : i % 3 === 1 ? '.4' : '.5'}:${actor === 'train' || actor === 'airship' ? '1.05' : '1.3'}${actor === 'kite' || actor === 'star' || actor === 'airship' ? ':::.34' : actor === 'lantern' ? ':::.24' : ''}`], cast: {}, beats: [] } } })),
 ].map(s => { const t = toneOf(s.id); return t ? { ...s, back: t, ink: '#f6ead2' } : s })
 export const seriesOf = (dept: string) => SERIES.filter(s => s.dept === dept)

@@ -4,7 +4,8 @@ import { about, paint, toneOf } from './paintings'
 import { MARGIN, PH, PW, beatsOnPage, panelsOn } from './layout'
 import { drawPanel, needPanel } from './panels'
 import { entryOf } from '../library/catalogue'
-import { BOOKS, FONTS, PAGES, parseBeat, type Book } from '../data/books'
+import { BOOKS, FONTS, PAGES, pagesOf, parseBeat, type Book } from '../data/books'
+import { coverNow, getPicture, needCover, pictureNow, pictureOf } from './scans'
 
 export { PW, PH, beatsOnPage }
 const END: Record<string, [string, string]> = { en: ['The End', 'Put this one back where you found it. The others are waiting.'], bn: ['সমাপ্ত', 'বইটি তাকে ফিরিয়ে রাখো। আরও অনেক গল্প অপেক্ষা করছে।'], fr: ['Fin', 'Remets ce livre à sa place. Les autres attendent.'], es: ['Fin', 'Devuelve este libro a su sitio. Los demás esperan.'] }
@@ -13,6 +14,7 @@ const seedOf = (b: Book) => BOOKS.indexOf(b) * 97 + 11
 /** Text of one page, for screen readers. */
 export function pageText(b: Book, page: number): string {
   if (page === 0) return `Front cover. ${b.title}, ${b.author}.`
+  if (b.scan) return page > b.scan.pages ? 'Back cover.' : `Page ${page} of ${b.title}. The words are part of the picture.`
   if (page === 1) return `Title page. ${b.title}, ${b.author}.`
   if (page === PAGES) return END[b.lang ?? 'en'][0]
   if (page > PAGES) return 'Back cover.'
@@ -111,10 +113,14 @@ function endpaper(c: Ctx, b: Book) {
   c.globalAlpha = 1; finish(c)
 }
 /** Fetch the pictures one side needs before drawing it. */
-export const needSide = async (b: Book, side: Side) => { if (typeof side === 'number' && side > 1 && side < PAGES) await Promise.all(beatsOnPage(side).map(i => needPanel(b.id, i))) }
+export const needSide = async (b: Book, side: Side) => { if (b.scan) { if (side === 0) return needCover(b.id); const n = pictureOf(b, side); if (n) await getPicture(b, n, 'm'); return } if (typeof side === 'number' && side > 1 && side < PAGES) await Promise.all(beatsOnPage(side).map(i => needPanel(b.id, i))) }
 /** side: 0 cover, 1..10 pages, 'in' endpapers, 'back' back cover */
 export type Side = number | 'in' | 'back'
 export function drawSide(b: Book, side: Side, scale = 1): HTMLCanvasElement {
+  if (b.scan && side !== 'in') { // the maker's own page, whole, in its own proportions
+    const n = pictureOf(b, side), i = side === 0 ? coverNow(b.id) : n ? pictureNow(b, n) : undefined, v = document.createElement('canvas'), W = v.width = Math.round(PW * scale), H = v.height = Math.round(PW * scale * (side === 0 ? b.scan.cover : side === 'back' ? b.scan.back : b.scan.page)), q = v.getContext('2d')!
+    q.fillStyle = side === 0 || side === 'back' ? b.c[0] : '#fff'; q.fillRect(0, 0, W, H); q.imageSmoothingQuality = 'high'; if (i) q.drawImage(i, 0, 0, W, H); return v
+  }
   const cv = document.createElement('canvas'); cv.width = PW * scale; cv.height = PH * scale
   const c = cv.getContext('2d')!; c.scale(scale, scale)
   if (side === 0) cover(c, b)
@@ -140,3 +146,5 @@ export function drawSide(b: Book, side: Side, scale = 1): HTMLCanvasElement {
   }
   return cv
 }
+/** A cover for things that are cut for our own comics: whole, with a band of its cloth colour above and below if it is less tall. */
+export function framed(b: Book, cv: HTMLCanvasElement) { if (!b.scan) return cv; const v = document.createElement('canvas'); v.width = cv.width; v.height = Math.round(cv.width * PH / PW); const c = v.getContext('2d')!; c.fillStyle = b.c[0]; c.fillRect(0, 0, v.width, v.height); c.drawImage(cv, 0, Math.round((v.height - cv.height) / 2)); return v }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, animate, motion } from 'framer-motion'
 import { drawSide, needSide, type Side } from '../art/pages'
 import { need } from '../art/paintings'
-import type { Book } from '../data/books'
+import { leavesOf, pagesOf, type Book } from '../data/books'
 import { AVATARS, type Reaction, type Slip } from './types'
 import { base } from './person'
 import { react, say, useLive } from './store'
@@ -12,8 +12,8 @@ export const Portrait = ({ avatar, w = 96, h = 120, className = '' }: { avatar: 
 
 /* ---------- the open comic visitors watch ---------- */
 const cache = new Map<string, HTMLCanvasElement>()
-function art(b: Book, s: Side) { const k = b.id + s; let c = cache.get(k); if (!c) { c = drawSide(b, s, 0.8); if (cache.size > 26) cache.delete(cache.keys().next().value!); cache.set(k, c) } return c }
-const L = (n: number): Side | null => n <= 0 ? null : n === 1 ? 'in' : n >= 7 ? 'back' : (n - 1) * 2, R = (n: number): Side | null => n <= 0 ? 0 : n >= 7 ? null : n === 6 ? 'in' : n * 2 - 1
+function art(b: Book, s: Side) { if (b.scan) return drawSide(b, s, 1); const k = b.id + s; let c = cache.get(k); if (!c) { c = drawSide(b, s, 0.8); if (cache.size > 26) cache.delete(cache.keys().next().value!); cache.set(k, c) } return c }
+const inner = (b: Book, n: number): Side => n > pagesOf(b) ? 'in' : n, L = (b: Book, n: number): Side | null => n <= 0 ? null : n === 1 ? 'in' : n >= leavesOf(b) ? 'back' : inner(b, (n - 1) * 2), R = (b: Book, n: number): Side | null => n <= 0 ? 0 : n >= leavesOf(b) ? null : n === leavesOf(b) - 1 ? 'in' : inner(b, n * 2 - 1)
 function Page({ book, side, cls }: { book: Book; side: Side | null; cls: string }) {
   const r = useRef<HTMLCanvasElement>(null); useEffect(() => { if (side === null) return; let on = true; const go = () => { if (!on) return; const a = art(book, side), c = r.current!; c.width = a.width; c.height = a.height; c.getContext('2d')!.drawImage(a, 0, 0) }; if (side === 0) void need([book.id], 2500).then(go); else void needSide(book, side).then(go); return () => { on = false } }, [book, side])
   return <canvas ref={r} className={`pg ${cls}`} style={{ visibility: side === null ? 'hidden' : 'visible' }} aria-hidden="true" />
@@ -24,9 +24,9 @@ export function Spread({ book, turned }: { book: Book; turned: number }) {
   useEffect(() => { set(o => o.b === turned ? o : { a: o.b, b: turned }) }, [turned])
   const on = v.a !== v.b, fwd = v.b > v.a
   useEffect(() => { if (!on) return; if (calm()) { set({ a: v.b, b: v.b }); return } const c = animate(leaf.current!, { rotateY: fwd ? [0, -180] : [-180, 0] }, { duration: 1.05, ease: [0.5, 0.05, 0.3, 1] }); let live = true; void c.then(() => { if (live) set(o => o.b === v.b ? { a: v.b, b: v.b } : o) }); return () => { live = false; c.stop() } }, [v.a, v.b])
-  return <div className="spread" key={book.id}>
-    <Page book={book} side={on && fwd ? L(v.a) : L(v.b)} cls="pg-l" /><Page book={book} side={on && !fwd ? R(v.a) : R(v.b)} cls="pg-r" />
-    {on && <div ref={leaf} className="leaf" style={{ transform: `rotateY(${fwd ? 0 : -180}deg)` }}><Page book={book} side={fwd ? R(v.a) : R(v.b)} cls="pg-r leaf-f" /><Page book={book} side={fwd ? L(v.b) : L(v.a)} cls="pg-l leaf-b" /></div>}
+  return <div className="spread" key={book.id} style={book.scan && { height: `calc(var(--pw) * ${book.scan.page})` }}>
+    <Page book={book} side={on && fwd ? L(book, v.a) : L(book, v.b)} cls="pg-l" /><Page book={book} side={on && !fwd ? R(book, v.a) : R(book, v.b)} cls="pg-r" />
+    {on && <div ref={leaf} className="leaf" style={{ transform: `rotateY(${fwd ? 0 : -180}deg)` }}><Page book={book} side={fwd ? R(book, v.a) : R(book, v.b)} cls="pg-r leaf-f" /><Page book={book} side={fwd ? L(book, v.b) : L(book, v.a)} cls="pg-l leaf-b" /></div>}
   </div>
 }
 

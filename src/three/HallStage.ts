@@ -175,7 +175,7 @@ export class HallStage {
   hover(id: string | null) { this.setHover(id) }
   book(id: string): BookObj { return this.hall.grand.books.find(q => q.id === id)! }
   rectOf(id: string): Rect {
-    const b = this.book(id), a = V(0, 0, 0.05), t = V(0, 1.484, 0.05); b.mesh.updateWorldMatrix(true, false); this.camera.updateMatrixWorld()
+    const b = this.book(id), a = V(0, 0, 0.05), t = V(0, 1.484 * (b.mesh.children[0]?.scale.y ?? 1), 0.05); b.mesh.updateWorldMatrix(true, false); this.camera.updateMatrixWorld()
     const p = (v: THREE.Vector3) => { v.applyMatrix4(b.mesh.matrixWorld).project(this.camera); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h] }, [x0, y0] = p(a), [x1, y1] = p(t); return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, h: Math.hypot(x1 - x0, y1 - y0) }
   }
   /* ---------- the clock ---------- */

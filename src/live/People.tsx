@@ -1,7 +1,7 @@
 import { fullTime, sentAt } from './when'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BOOKS, PAGES, type Book } from '../data/books'
+import { BOOKS, leavesOf, pagesOf, type Book } from '../data/books'
 import { entryOf, shelfCode, FLOORS } from '../library/catalogue'
 import type { TableSpot } from '../three/HallStage'
 import { Cover } from '../library/Cover'
@@ -12,7 +12,7 @@ import { online } from '../backend/client'
 /* Finding the other readers: who sits where, what they share, and a quiet way to say hello. */
 const bookOf = (id: string) => BOOKS.find(b => b.id === id)
 const EASE = [0.23, 1, 0.32, 1] as const
-export const where = (s: Session) => s.turned <= 0 ? 'At the cover' : s.turned >= 7 ? 'Finished' : `Page ${Math.min(PAGES, Math.max(1, s.turned * 2 - 1))} of ${PAGES}`
+export const where = (s: Session) => s.turned <= 0 ? 'At the cover' : (b => s.turned >= leavesOf(b) ? 'Finished' : `Page ${Math.min(pagesOf(b), Math.max(1, s.turned * 2 - 1))} of ${pagesOf(b)}`)(BOOKS.find(b => b.id === s.book))
 export const Dot = ({ st }: { st: TableStatus }) => <i className={`dot dot-${st}`} aria-hidden="true" />
 const Sample = () => <span className="sample">Sample reader</span>
 
@@ -87,7 +87,7 @@ export function Profile({ who, s, place, onClose, onBook }: { who: Reader; s: Se
 export function BookCard({ b, onClose, onOpen, onShelf }: { b: Book; onClose(): void; onOpen(): void; onShelf(): void }) {
   const e = entryOf(b.id)
   return <Card label={b.title} onClose={onClose} wide><div className="about"><Cover b={b} /><div className="min-w-0"><h3 className="card-title" lang={b.lang}>{b.title}</h3><p className="card-note">{b.author}, {e.year}</p><p lang={b.lang} className="t-body mt-2">{b.desc}</p>
-    <dl className="facts-list"><dt>Department</dt><dd>{e.dept.name}, {e.sub}</dd><dt>Shelf</dt><dd>{shelfCode(e.dept.floor, e.bay)}, {FLOORS[e.dept.floor].name}</dd><dt>Format</dt><dd>{e.format}, {e.language}</dd><dt>For</dt><dd>{e.age}</dd></dl>
+    <dl className="facts-list"><dt>Department</dt><dd>{e.dept.name}, {e.sub}</dd><dt>Shelf</dt><dd>{shelfCode(e.dept.floor, e.bay)}, {FLOORS[e.dept.floor].name}</dd><dt>Format</dt><dd>{e.format}, {e.language}</dd><dt>For</dt><dd>{e.age}</dd>{b.rights && <><dt>License</dt><dd><a href={b.rights.licenseUrl} target="_blank" rel="noopener noreferrer license">{b.rights.short}</a>, copyright {b.rights.copyright}</dd></>}</dl>
     <div className="card-foot"><button className="plaque t-ui" onClick={onOpen}>Open this comic</button><button className="link t-ui font-semibold" onClick={onShelf}>Walk to its shelf</button></div></div></div></Card>
 }
 const CHOICE: [Status, string][] = [['chat', 'Hellos appear while you read.'], ['quiet', 'Nothing appears while your comic is open. Messages wait for you.'], ['away', 'Messages and chair requests are turned down for you.']]

@@ -12,7 +12,7 @@ export const DEPARTMENTS: Department[] = [
   { id: 'comedy-life', name: 'Comedy & Slice of Life', short: 'Comedy & Slice of Life', floor: 0, note: 'Small days, big laughs, wrong weddings.', subs: [s('Comedy', 4, 5), s('Slice of Life', 6, 7)] },
   { id: 'manga-east-asian', no: 1, name: 'Manga & East Asian Comics', short: 'Manga & East Asian', floor: 1, note: 'From Tokyo to Seoul to Suzhou.', subs: [s('Japanese Manga', 0), s('Shonen', 1), s('Shojo', 2), s('Seinen', 3), s('Josei', 4), s('Korean Manhwa', 5), s('Chinese Manhua', 6, 7)] },
   { id: 'superhero-western', no: 2, name: 'Superhero & Western Comics', short: 'Superhero & Western', floor: 1, note: 'Capes, zines, graphic novels and dust.', subs: [s('Superhero Comics', 8, 9), s('Indie Comics', 10, 11), s('Graphic Novels', 12, 13), s('Classic Western Comics', 14, 15)] },
-  { id: 'fantasy-adventure', no: 3, name: 'Fantasy & Adventure', short: 'Fantasy & Adventure', floor: 2, note: 'Dragons, gates and doors between bus stops.', subs: [s('High Fantasy', 0), s('Urban Fantasy', 1), s('Adventure', 2), s('Dark Fantasy', 3)] },
+  { id: 'fantasy-adventure', no: 3, name: 'Fantasy & Adventure', short: 'Fantasy & Adventure', floor: 2, note: 'Dragons, gates and doors between bus stops.', subs: [s('Fantasy Comics', 0), s('High Fantasy', 0), s('Urban Fantasy', 1), s('Adventure', 2), s('Dark Fantasy', 3)] },
   { id: 'scifi-cyberpunk', no: 4, name: 'Sci-Fi & Cyberpunk', short: 'Sci-Fi & Cyberpunk', floor: 2, note: 'Robots, rockets and stolen memories.', subs: [s('Space & Galaxy', 4), s('Cyberpunk', 5), s('Robots & AI', 6), s('Time Travel', 7)] },
   { id: 'mystery-thriller', no: 5, name: 'Mystery & Thriller', short: 'Mystery & Thriller', floor: 2, note: 'Somebody in here knows what happened.', subs: [s('Detective', 8, 9), s('Crime', 10), s('Psychological Thriller', 11)] },
   { id: 'horror-supernatural', no: 6, name: 'Horror & Supernatural', short: 'Horror & Supernatural', floor: 2, note: 'Best read slowly, with a lamp on.', subs: [s('Ghost Stories', 12), s('Monsters', 13), s('Paranormal', 14), s('Supernatural', 15)] },
@@ -26,8 +26,8 @@ export type Format = 'Manga' | 'Manhwa' | 'Manhua' | 'Webtoon' | 'Graphic Novel'
 export const FORMATS: Format[] = ['Manga', 'Manhwa', 'Manhua', 'Webtoon', 'Graphic Novel', 'Traditional Comic']
 export const AGES = ['All ages', '7+', '10+', '13+', '16+'] as const
 export type Age = typeof AGES[number]
-export interface Entry { book: Book; dept: Department; sub: string; genres: string[]; series: string; artist: string; creator: string; country: string; language: string; format: Format; age: Age; year: number; rating: number; reads: number; bay: number; shelf: string; place: number }
-/* id | department, subcategory | genres | series | illustrator | country | format | age | year | rating | reads */
+export interface Entry { book: Book; dept: Department; sub: string; genres: string[]; series: string; artist: string; creator: string; country: string; language: string; format: Format; age: Age; year: number; rating: number; reads: number; collection?: string; bay: number; shelf: string; place: number }
+/* id | department, subcategory | genres | series | illustrator | country | format | age | year | rating | reads | collection */
 const T = `
 moon-kite|kids-family,Bedtime Stories|Family,Adventure|Milo Stories|Tilda Marrow|United Kingdom|Graphic Novel|All ages|2021|4.7|8420
 sneezed-stars|kids-family,Animal Tales|Animals,Comedy|Big Nose Books|Oba Finch|Nigeria|Traditional Comic|All ages|2023|4.6|6110
@@ -83,30 +83,34 @@ ada-engine|educational,Biography|Biography,Science|Lives in Panels|Philippa Cran
 fraction-pizza|educational,Learning Comics|Learning,Mystery|Half and Third|Oskar Lind|Sweden|Traditional Comic|7+|2024|4.5|4830
 ink-spill|special-collections,Creator Originals|Comedy,Fantasy|Studio Sampler|Library Studio|Bangladesh|Webtoon|All ages|2026|4.4|2940
 rare-moth|special-collections,Rare Editions|Comedy,Animals|Penny Facsimiles|Anonymous|United Kingdom|Traditional Comic|All ages|1911|4.5|3320
-wrong-wedding|comedy-life,Comedy|Comedy,Family|Wrong Places|Priyanka Rao|India|Webtoon|All ages|2025|4.8|10110`
+wrong-wedding|comedy-life,Comedy|Comedy,Family|Wrong Places|Priyanka Rao|India|Webtoon|All ages|2025|4.8|10110
+potion-of-flight|fantasy-adventure,Fantasy Comics|Fantasy,Comedy|Pepper&Carrot|David Revoy|France|Graphic Novel|All ages|2020|0|0|Independent Creator Comics`
 const LANG: Record<string, string> = { bn: 'Bangla', fr: 'French', es: 'Spanish' }
 export const shelfCode = (floor: number, bay: number) => FLOORS[floor].code + String(bay + 1).padStart(2, '0')
 export const CATALOGUE: Entry[] = (() => {
   const count = new Map<string, number>()
   return T.trim().split('\n').map(l => {
-    const [id, place, genres, series, artist, country, format, age, year, rating, reads] = l.split('|'), book = BOOKS.find(b => b.id === id), [d, ...r] = place.split(','), sub = r.join(','), dept = DEPARTMENTS.find(q => q.id === d)
+    const [id, place, genres, series, artist, country, format, age, year, rating, reads, collection] = l.split('|'), book = BOOKS.find(b => b.id === id), [d, ...r] = place.split(','), sub = r.join(','), dept = DEPARTMENTS.find(q => q.id === d)
     const S = dept?.subs.find(q => q.name === sub); if (!book || !dept || !S) throw new Error('Catalogue: ' + l)
     const k = d + sub, n = count.get(k) ?? 0; count.set(k, n + 1); const bay = S.bays[Math.min(S.bays.length - 1, Math.floor(n / 2))]
-    book.dept = d; return { book, dept, sub, genres: genres.split(','), series, artist, creator: artist, country, language: LANG[book.lang ?? ''] ?? 'English', format: format as Format, age: age as Age, year: +year, rating: +rating, reads: +reads, bay, shelf: shelfCode(dept.floor, bay), place: n }
+    book.dept = d; return { book, dept, sub, genres: genres.split(','), series, artist, creator: artist, country, language: LANG[book.lang ?? ''] ?? 'English', format: format as Format, age: age as Age, year: +year, rating: +rating, reads: +reads, collection, bay, shelf: shelfCode(dept.floor, bay), place: n }
   })
 })()
 export const entryOf = (id: string) => CATALOGUE.find(e => e.book.id === id)!
 export const inDept = (d: string) => CATALOGUE.filter(e => e.dept.id === d)
 export const onBay = (floor: number, bay: number) => CATALOGUE.filter(e => e.dept.floor === floor && e.bay === bay)
-export const bayInfo = (floor: number, bay: number) => { for (const d of DEPARTMENTS) if (d.floor === floor) for (const q of d.subs) if (q.bays.includes(bay)) return { dept: d, sub: q.name }; return null }
-export const FEATURED = ['dragon-cartographer', 'salt-house', 'ink-1971', 'gate-seoul'].map(entryOf)
+export const bayInfo = (floor: number, bay: number) => { for (const d of DEPARTMENTS) if (d.floor === floor) { const l = d.subs.filter(q => q.bays.includes(bay)); if (l.length) return { dept: d, sub: l.map(q => q.name).join(' & ') } } return null }
+export const FEATURED = ['potion-of-flight', 'dragon-cartographer', 'salt-house', 'ink-1971', 'gate-seoul'].map(entryOf)
 export const ARRIVALS = [...CATALOGUE].sort((a, b) => b.year - a.year || b.reads - a.reads).slice(0, 6)
 export const POPULAR = [...CATALOGUE].sort((a, b) => b.reads - a.reads).slice(0, 6)
+/** Ways to gather comics that have nothing to do with where they stand. */
+export const COLLECTIONS: { name: string; has(e: Entry): boolean }[] = [{ name: 'Featured Collection', has: e => FEATURED.includes(e) }, ...[...new Set(CATALOGUE.map(e => e.collection))].filter(c => c !== undefined).map(name => ({ name, has: (e: Entry) => e.collection === name }))]
+export const collectionsOf = (e: Entry) => COLLECTIONS.filter(c => c.has(e)).map(c => c.name)
 /* ---------- search ---------- */
 export type SortBy = 'relevance' | 'newest' | 'popular' | 'top'
-export interface Query { text: string; dept: string; sub: string; genre: string[]; country: string[]; language: string[]; format: string[]; age: string[]; from: number; to: number; rating: number; sort: SortBy }
+export interface Query { text: string; dept: string; sub: string; collection: string; genre: string[]; country: string[]; language: string[]; format: string[]; age: string[]; from: number; to: number; rating: number; sort: SortBy }
 export const YEARS = [Math.min(...CATALOGUE.map(e => e.year)), Math.max(...CATALOGUE.map(e => e.year))] as const
-export const EMPTY: Query = { text: '', dept: '', sub: '', genre: [], country: [], language: [], format: [], age: [], from: YEARS[0], to: YEARS[1], rating: 0, sort: 'relevance' }
+export const EMPTY: Query = { text: '', dept: '', sub: '', collection: '', genre: [], country: [], language: [], format: [], age: [], from: YEARS[0], to: YEARS[1], rating: 0, sort: 'relevance' }
 export const options = (k: 'country' | 'language' | 'format' | 'age') => [...new Set(CATALOGUE.map(e => e[k] as string))].sort((a, b) => k === 'age' ? AGES.indexOf(a as Age) - AGES.indexOf(b as Age) : a.localeCompare(b))
 export const GENRES = [...new Set(CATALOGUE.flatMap(e => e.genres))].sort()
 const fold = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
@@ -115,7 +119,7 @@ const near = (a: string, b: string) => { // one or two slips of the keyboard
   let p = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q } return p[b.length] <= lim
 }
 const EN: Record<string, string> = { tuntuni: 'Tuntuni and the king’s treasure', 'bagh-mama': 'Sundarbans Tiger Uncle Bagh Mama', 'bhuter-pathshala': 'Bhuter Pathshala Ghost school', 'chander-dakghar': 'Chander Dakghar The Moon post office', 'nishir-dak': 'Nishir Dak The Night Call', 'extra-time': 'Rana, Gol De Goal', 'ink-1971': 'Kalir Michhil Procession of Ink', 'bakery-seven': 'Seven minutes to the bakery', 'bench-park': 'The bench at kilometre four' }
-const INDEX = CATALOGUE.map(e => ({ e, f: ([[e.book.title, 10], [EN[e.book.id] ?? '', 9], [e.series, 7], [e.book.author, 7], [e.artist, 7], [e.creator, 6], [e.dept.name, 5], [e.sub, 5], [e.genres.join(' '), 5], [e.country, 5], [e.language, 5], [e.format, 4], [e.shelf, 9], [e.book.desc, 1]] as [string, number][]).map(([t, w]) => ({ t: fold(t), w })) }))
+const INDEX = CATALOGUE.map(e => ({ e, f: ([[e.book.title, 10], [EN[e.book.id] ?? '', 9], [e.series, 7], [e.book.author, 7], [e.artist, 7], [e.creator, 6], [e.dept.name, 5], [e.sub, 5], [e.genres.join(' '), 5], [e.country, 5], [e.language, 5], [e.format, 4], [e.shelf, 9], [collectionsOf(e).join(' '), 5], [e.book.desc, 1]] as [string, number][]).map(([t, w]) => ({ t: fold(t), w })) }))
 function score(row: typeof INDEX[number], words: string[]) {
   let sum = 0
   for (const w of words) { let best = 0; for (const { t, w: k } of row.f) { if (!t) continue; const at = (' ' + t).indexOf(' ' + w); best = Math.max(best, at === 0 ? k * 1.4 : at > 0 ? k * 1.1 : w.length > 2 && t.includes(w) ? k * 0.5 : k > 3 && t.split(' ').some(q => near(w, q)) ? k * 0.4 : 0) } if (!best) return 0; sum += best }
@@ -123,7 +127,7 @@ function score(row: typeof INDEX[number], words: string[]) {
 }
 export function search(q: Query): Entry[] {
   const words = fold(q.text).split(' ').filter(Boolean), any = (l: string[], v: string | string[]) => !l.length || (Array.isArray(v) ? v.some(x => l.includes(x)) : l.includes(v))
-  const hits = INDEX.map(r => ({ e: r.e, s: words.length ? score(r, words) : 1 })).filter(({ e, s }) => s > 0 && (!q.dept || e.dept.id === q.dept) && (!q.sub || e.sub === q.sub) && any(q.genre, e.genres) && any(q.country, e.country) && any(q.language, e.language) && any(q.format, e.format) && any(q.age, e.age) && e.year >= q.from && e.year <= q.to && e.rating >= q.rating)
+  const hits = INDEX.map(r => ({ e: r.e, s: words.length ? score(r, words) : 1 })).filter(({ e, s }) => s > 0 && (!q.dept || e.dept.id === q.dept) && (!q.sub || e.sub === q.sub) && (!q.collection || collectionsOf(e).includes(q.collection)) && any(q.genre, e.genres) && any(q.country, e.country) && any(q.language, e.language) && any(q.format, e.format) && any(q.age, e.age) && e.year >= q.from && e.year <= q.to && e.rating >= q.rating)
   const by = { relevance: (a: Entry, b: Entry) => b.reads - a.reads, newest: (a: Entry, b: Entry) => b.year - a.year, popular: (a: Entry, b: Entry) => b.reads - a.reads, top: (a: Entry, b: Entry) => b.rating - a.rating || b.reads - a.reads }[q.sort]
   return hits.sort((a, b) => (q.sort === 'relevance' ? b.s - a.s : 0) || by(a.e, b.e)).map(h => h.e)
 }
@@ -135,6 +139,7 @@ export function suggest(text: string): Suggestion[] {
   for (const e of CATALOGUE) add(e.book.title, 'Comic', e.book.id, EN[e.book.id])
   for (const d of DEPARTMENTS) add(d.name, 'Department')
   for (const d of DEPARTMENTS) for (const q of d.subs) add(q.name, 'Shelf section')
+  for (const c of COLLECTIONS) add(c.name, 'Collection')
   for (const g of GENRES) add(g, 'Genre'); for (const c of options('country')) add(c, 'Country'); for (const c of options('language')) add(c, 'Language')
   for (const e of CATALOGUE) { add(e.book.author, 'Author'); if (!e.book.author.includes(e.artist)) add(e.artist, 'Illustrator'); add(e.series, 'Series') }
   return all.sort((a, b) => (fold(b.text).startsWith(t) ? 1 : 0) - (fold(a.text).startsWith(t) ? 1 : 0)).slice(0, 8)
