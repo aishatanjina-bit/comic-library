@@ -78,9 +78,12 @@ export class Cafe {
   private say(o: Partial<Status>) { this.status = { ...this.status, ...o }; this.onStatus?.(this.status) }
   private reset() { this.held = { cup: null, pf: null, jug: null, ket: null }; this.at0.cup.set(...CUP0); this.at0.pf.set(...PF); this.at0.jug.set(...JUG0); this.at0.ket.set(...KET0); this.flow = this.jet = this.water = this.pour = this.fill = this.fillTo = this.wet = 0; this.twist = -0.05 }
   /* ---------- making a drink ---------- */
+  /** The order has been written down under this number. Ignored if something else has been ordered since. */
+  numbered(id: string, turn: number) { if (turn === this.turn) this.say({ order: id }) }
+  turn = 0
   order(l: Drink | Drink[], ref: string | null = null) {
     const q = [...new Set([l].flat())]; this.sound.wake(); if (!q.length || this.status.stage === 'making') return; if (!this.who) { if (!this.asked) { this.asked = true; void this.ready.then(() => { if (this.who) this.order(l, ref) }) } return }
-    this.clearTray(); this.queue = q.slice(1); this.status = { ...this.status, order: ref }; this.brew(q[0], true)
+    this.turn++; this.clearTray(); this.queue = q.slice(1); this.status = { ...this.status, order: ref }; this.brew(q[0], true)
   }
   /** The barista makes one drink, each in its own way. `own` is false while they work for another visitor. */
   private brew(d: Drink, own: boolean) {
@@ -147,7 +150,7 @@ export class Cafe {
   /** Hand the cup back. */
   leaveCup() { this.bin(this.own); this.own = null; this.sip = 0; if (this.arm) this.arm.g.visible = false; this.say({ cup: 'none', cupOf: null, left: 5, near: '', reach: false }) }
   /** The visitor leaves the building: nothing of theirs stays behind, and nothing goes on being made for nobody. */
-  clear() { this.queue = []; if (this.isOwn) { this.score = null; this.reset(); if (this.room) this.cup.visible = this.saucer.visible = false; this.hot = 0 } this.clearTray(); this.seat = -1; this.bin(this.own); this.own = null; this.sip = 0; if (this.arm) this.arm.g.visible = false; this.say({ ...IDLE_STATUS }) }
+  clear() { this.turn++; this.queue = []; if (this.isOwn) { this.score = null; this.reset(); if (this.room) this.cup.visible = this.saucer.visible = false; this.hot = 0 } this.clearTray(); this.seat = -1; this.bin(this.own); this.own = null; this.sip = 0; if (this.arm) this.arm.g.visible = false; this.say({ ...IDLE_STATUS }) }
   /** What the others are told about my coffee. */
   note(): CupNote { const s = this.status, n = (d: Drink | null) => DRINKS.findIndex(q => q.id === d) + 1, p = this.goal; return s.stage !== 'open' ? { drink: n(s.drink), state: s.stage === 'making' ? 'brew' : 'ready', x: 0, y: 0, z: 0 } : s.cup === 'none' ? { drink: 0, state: 'none', x: 0, y: 0, z: 0 } : s.cup === 'holding' ? { drink: n(s.cupOf), state: 'hold', x: 0, y: 0, z: 0 } : { drink: n(s.cupOf), state: 'put', x: p.x, y: p.y, z: p.z } }
   /** My own right hand, for when I look down at what I carry. */

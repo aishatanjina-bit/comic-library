@@ -6,7 +6,7 @@ import { online } from '../backend/client'
 import { Counter } from './Counter'
 import { useCounter } from './orders'
 export interface CupActions { onTake(d?: Drink): void; onSip(): void; onPut(): void; onPick(): void; onDrop(): void }
-interface Props extends CupActions { s: Status; quiet: boolean; onQuiet(v: boolean): void; onOrder(d: Drink[], order: string | null): void; onHurry(): void; onSit(id: string): void; onAgain(): void; onLeave(): void; onBrowse(): void }
+interface Props extends CupActions { s: Status; quiet: boolean; onQuiet(v: boolean): void; onOrder(d: Drink): void; onHurry(): void; onSit(id: string): void; onAgain(): void; onLeave(): void; onBrowse(): void }
 export const drinkName = (d: Drink | null) => DRINKS.find(q => q.id === d)?.name.toLowerCase() ?? ''
 const STEPS = [['received', 'Received'], ['preparing', 'Preparing'], ['ready', 'Ready'], ['completed', 'Collected']] as const
 /** How far the order has come. */
@@ -24,7 +24,7 @@ export function CafePanel({ s, quiet, onQuiet, onOrder, onHurry, onTake, onSit, 
         : s.seat ? <><H>{s.cup === 'none' ? 'A quiet corner' : s.left > 0 ? s.left === 5 ? `One ${cup}, still hot` : `Your ${cup}` : 'An empty cup'}</H><div className="cafe-foot">{s.cup !== 'none' && (s.left > 0 ? <button className="plaque t-ui" onClick={onSip}>Take a sip</button> : <button className="plaque t-ui" onClick={() => onSit('counter')}>Back to the counter</button>)}{s.cup === 'placed' && s.reach && <button className={L} onClick={onPick}>Pick up your cup</button>}{s.cup === 'holding' && s.near && <button className={L} onClick={onPut}>Put it on {s.near}</button>}<button className={L} onClick={onBrowse}>Find something to read</button></div>{foot('Get up')}</>
           : s.cup === 'holding' || s.cup === 'placing' ? <><H>Where would you like to sit?</H><div className="cafe-foot">{SEATS.map(q => <button key={q.id} className={L} onClick={() => onSit(q.id)}>{q.name}</button>)}<button className={L} onClick={onAgain}>Order something else</button></div>{waiting}<div className="cafe-foot">{s.left > 0 && <button className="link t-ui" onClick={onSip}>Take a sip</button>}{s.near && <button className="link t-ui" onClick={onPut}>Put it on {s.near}</button>}</div>{foot('Walk about with it')}</>
             : online ? <><Counter onBrew={onOrder} />{waiting}{foot('Step away')}</>
-              : <><H>What can I get you?</H><ul className="drinks">{DRINKS.map(d => <li key={d.id}><button onClick={() => onOrder([d.id], null)}><b>{d.name}</b><span>{d.note}</span></button></li>)}</ul><p className="t-ui m-0 text-[#cdc4b4]">Everything is on the house in this prototype.</p>{waiting}{foot('Step away')}</>}
+              : <><H>What can I get you?</H><ul className="drinks">{DRINKS.map(d => <li key={d.id}><button onClick={() => onOrder(d.id)}><b>{d.name}</b><span>{d.note}</span></button></li>)}</ul><p className="t-ui m-0 text-[#cdc4b4]">Everything is on the house in this prototype.</p>{waiting}{foot('Step away')}</>}
   </motion.section>
 }
 /** Away from the café: the cup you carry, or one you left within reach. */

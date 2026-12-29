@@ -1,19 +1,8 @@
-import { useState } from 'react'
-import { why } from '../backend/client'
-import type { Drink } from './prints'
-import { WORD, cancelOrder, placeOrder, useCounter, type Order } from './orders'
-/* Ordering at the counter: choose, say how many, add a word for the barista, send. The order is saved before anything is said about it. */
-export function Counter({ onBrew }: { onBrew(d: Drink[], order: string): void }) {
-  const { menu, orders, status } = useCounter(), [cart, setCart] = useState(new Map<string, number>()), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [placed, setPlaced] = useState<string | null>(null)
-  const set = (id: string, n: number) => { setErr(''); setCart(c => { const q = new Map(c); if (n > 0) q.set(id, Math.min(20, n)); else q.delete(id); return q }) }, send = async () => { setBusy(true); setErr(''); try { const l = [...cart.keys()] as Drink[], o = await placeOrder(cart, note); setCart(new Map()); setNote(''); onBrew(l, o.id) } catch (e) { setErr(/unavailable/.test((e as Error).message) ? 'Something in your order has just run out. Please choose again.' : why(e, 'Your order was not saved. Please try again.')) } setBusy(false) }
-  const mine = placed ? orders.find(o => o.id === placed) : undefined, open = orders.filter(o => o.status === 'received' || o.status === 'preparing' || o.status === 'ready')
-  if (mine) return <><h2 className="t-dept m-0 font-serif font-semibold text-[#f3ead8]" aria-live="polite">Order {mine.number}</h2><p className="t-body m-0" role="status">{WORD[mine.status]}. {what(mine)}.</p>{mine.instructions && <p className="t-ui m-0 text-[#cdc4b4]">“{mine.instructions}”</p>}<p className="t-ui m-0 max-w-[60ch] text-[#cdc4b4]">Saved. The status changes here by itself. No real kitchen is connected to this counter.</p>
-    <div className="cafe-foot">{mine.items[0] && mine.status !== 'cancelled' && <button className="plaque t-ui" onClick={() => { setPlaced(null); onBrew(mine.items.map(i => i.item_id as Drink), mine.id) }}>{mine.status === 'received' ? 'Have it made' : 'Have it made again'}</button>}{mine.status === 'received' && <Cancel o={mine} />}<button className="link t-ui font-semibold" onClick={() => setPlaced(null)}>Order something else</button></div></>
+import { DRINKS, type Drink } from './prints'
+import { useCounter } from './orders'
+/* Ordering at the counter: say what you would like, and it is being made. The order is written down meanwhile. */
+export function Counter({ onBrew }: { onBrew(d: Drink): void }) {
+  const { menu } = useCounter(), l = menu.length ? menu : DRINKS.map(d => ({ ...d, available: true }))
   return <><h2 className="t-dept m-0 font-serif font-semibold text-[#f3ead8]" aria-live="polite">What can I get you?</h2>
-    {status !== 'ready' ? <p className="t-body m-0" role="status">{status === 'loading' ? 'Fetching the menu.' : 'The menu could not be fetched. Check your connection.'}</p> : <ul className="drinks">{menu.map(d => { const n = cart.get(d.id) ?? 0; return <li key={d.id}><button disabled={!d.available} onClick={() => set(d.id, n + 1)} aria-label={`Add ${d.name}`}><b>{d.name}</b><span>{d.available ? d.note : 'Not available today'}</span></button>{n > 0 && <p className="many"><button aria-label={`One less ${d.name}`} onClick={() => set(d.id, n - 1)}>−</button><output>{n}</output><button aria-label={`One more ${d.name}`} disabled={n >= 20} onClick={() => set(d.id, n + 1)}>+</button></p>}</li> })}</ul>}
-    {cart.size > 0 && <form className="order-line" onSubmit={e => { e.preventDefault(); void send() }}><label className="sr-only" htmlFor="order-note">Special instructions</label><input id="order-note" value={note} maxLength={240} autoComplete="off" placeholder="Special instructions" onChange={e => setNote(e.target.value)} /><button className="plaque t-ui" disabled={busy}>{busy ? 'Order placed' : 'Place Order'}</button></form>}
-    {err && <p role="alert" className="t-ui m-0">{err}</p>}
-    {!cart.size && open.length > 0 && <p className="t-ui m-0" role="status">{open.slice(0, 3).map(o => <button key={o.id} className="link t-ui font-semibold" onClick={() => setPlaced(o.id)}>{o.number}: {WORD[o.status].toLowerCase()}</button>)}</p>}</>
+    <ul className="drinks">{l.map(d => <li key={d.id}><button disabled={!d.available} onClick={() => onBrew(d.id as Drink)}><b>{d.name}</b><span>{d.available ? d.note : 'Not available today'}</span></button></li>)}</ul></>
 }
-const what = (o: Order) => o.items.map(i => `${i.quantity} ${i.name}`).join(', ')
-function Cancel({ o }: { o: Order }) { const [e, set] = useState(''); return <button className="link t-ui font-semibold" onClick={() => cancelOrder(o.id).then(ok => { if (!ok) set('Too late to cancel') }).catch(() => set('That did not work. Try again'))}>{e || 'Cancel order'}</button> }
