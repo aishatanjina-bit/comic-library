@@ -8,7 +8,7 @@ You need two free accounts: [Supabase](https://supabase.com) (database, sign-in,
 2. **SQL Editor**, New query: paste all of `supabase/setup.sql` and run it once. It makes the tables, rules, file storage, the comics catalogue and the coffee menu. (With the command line instead: `npx supabase link`, then `npx supabase db push`.)
 3. **Authentication, Sign In / Providers**: turn on **Allow anonymous sign-ins**. Guests need it: without it nobody gets past the door. Keep Email on. Set the minimum password length to 8.
 4. **Authentication, Rate Limits**: anonymous sign-ins start at 30 an hour for one IP address. Raise it if many visitors share a network, such as a classroom or an exhibition.
-5. **Realtime, Settings**: turn **off** "Allow public access". The site only uses private channels.
+5. **Realtime, Settings**: leave "Allow public access to channels" **on**, as it is by default. Seats, messages, notes and orders arrive on ordinary channels, where Row Level Security decides who gets each row. Presence and movement use a private channel of their own.
 6. **Project Settings, API Keys**: copy the project URL and the **publishable** (or older "anon") key. Never use the secret or `service_role` key: the site refuses to start with it.
 
 ## 2. Vercel
