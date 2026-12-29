@@ -1,0 +1,22 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { AnimatePresence } from 'framer-motion'
+import { library, type Visitor } from '../backend/presence'
+import type { HallStage } from '../three/HallStage'
+import { Profile } from './People'
+import { fetchReader, readerOf, useLive } from './store'
+import type { Reader } from './types'
+/* The real people around you: puts them in the hall, and their names over their heads. */
+export function Company({ hall, ready, screen, area }: { hall: RefObject<HallStage | null>; ready: boolean; screen: string; area: string }) {
+  const L = useLive(), [people, setPeople] = useState<Visitor[]>([]), [who, setWho] = useState<Reader | null>(null), el = useRef(new Map<string, HTMLButtonElement>()), seated = useRef(new Set<string>()), shut = useCallback(() => setWho(null), [])
+  seated.current = new Set(L.sessions.flatMap(s => [s.reader.id, s.guest?.id ?? '']))
+  useEffect(() => { const f = () => setPeople([...library.people.values()].filter(p => p.inside)); f(); return library.on(f) }, [])
+  useEffect(() => { if (ready) hall.current?.company(people.filter(p => !seated.current.has(p.id))) }, [people, L.sessions, ready, hall])
+  useEffect(() => { if (!ready) return; const t = setInterval(() => { const h = hall.current; if (!h) return; const { inside, ...s } = h.stance; library.set({ inside }); if (inside) library.walk(s) }, 100); return () => clearInterval(t) }, [ready, hall])
+  useEffect(() => { library.set({ area }) }, [area])
+  useEffect(() => { const h = hall.current; if (!h || !ready) return; h.onPeople = l => { const at = new Map(l.map(t => [t.id, t])); for (const [id, e] of el.current) { const t = at.get(id); e.style.visibility = t ? 'visible' : 'hidden'; if (t) { e.style.transform = `translate(${t.x.toFixed(1)}px,${t.y.toFixed(1)}px) translate(-50%,-100%)`; e.style.opacity = Math.min(1, (16 - t.far) / 4).toFixed(2) } } }; return () => { h.onPeople = null } }, [ready, hall])
+  return <>
+    <div hidden={screen !== 'walk' || !!who}>{people.map(p => <button key={p.id} ref={e => { if (e) el.current.set(p.id, e); else el.current.delete(p.id) }} className="name-tag" style={{ visibility: 'hidden' }} aria-label={`${p.name}, visiting. Open their card`} onClick={() => { setWho(readerOf(p.id) ?? null); void fetchReader(p.id).then(r => r && setWho(o => o && o.id === r.id ? r : o)) }}>{p.name}</button>)}</div>
+    <AnimatePresence>{who && <Profile key="who" who={who} s={L.sessions.find(s => s.reader.id === who.id) ?? null} place={library.people.get(who.id)?.area} onClose={shut} onBook={shut} />}</AnimatePresence>
+    {screen === 'walk' && people.length > 0 && <span className="sr-only" aria-live="polite">{people.length} other {people.length === 1 ? 'visitor is' : 'visitors are'} here</span>}
+  </>
+}

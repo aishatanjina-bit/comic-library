@@ -1,0 +1,505 @@
+-- The whole database in one go. Run once on an empty project.
+begin;
+-- The Comic Library: tables.
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
+create table public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  name text not null default '' check (char_length(name) <= 24),
+  avatar smallint not null default 5 check (avatar between 0 and 5),
+  bio text not null default '' check (char_length(bio) <= 120),
+  created_at timestamptz not null default now()
+);
+create table public.admins (user_id uuid primary key references auth.users (id) on delete cascade);
+create table public.user_preferences (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  status text not null default 'chat' check (status in ('chat', 'quiet', 'away')),
+  hush boolean not null default false,
+  hidden boolean not null default false,
+  asks boolean not null default true,
+  seats boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+create table public.blocks (
+  blocker uuid not null references public.profiles (id) on delete cascade,
+  blocked uuid not null references public.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker, blocked), check (blocker <> blocked)
+);
+create table public.creator_profiles (
+  user_id uuid primary key references public.profiles (id) on delete cascade,
+  pen text not null check (char_length(btrim(pen)) between 1 and 40),
+  bio text not null default '' check (char_length(bio) <= 240),
+  created_at timestamptz not null default now()
+);
+
+-- Comics on the shelves. The library's own are drawn by the site itself, so they have no page files.
+create table public.comics (
+  id text primary key check (id ~ '^[a-z0-9-]{1,64}$'),
+  source text not null default 'library' check (source in ('library', 'creator')),
+  creator_id uuid references public.profiles (id) on delete set null,
+  title text not null check (char_length(title) between 1 and 120),
+  author text not null default '',
+  description text not null default '' check (char_length(description) <= 600),
+  department text not null default '', format text not null default '', language text not null default '', age text not null default '',
+  cover_path text,
+  page_count smallint not null default 0,
+  published boolean not null default true,
+  published_at timestamptz not null default now()
+);
+create index comics_creator on public.comics (creator_id) where creator_id is not null;
+create table public.comic_chapters (
+  id bigint generated always as identity primary key,
+  comic_id text not null references public.comics (id) on delete cascade,
+  n smallint not null, title text not null default '' check (char_length(title) <= 80),
+  unique (comic_id, n)
+);
+create table public.comic_pages (
+  id bigint generated always as identity primary key,
+  comic_id text not null references public.comics (id) on delete cascade,
+  chapter_id bigint not null references public.comic_chapters (id) on delete cascade,
+  n smallint not null, path text not null,
+  unique (comic_id, n)
+);
+create index comic_pages_path on public.comic_pages (path);
+create index comic_pages_chapter on public.comic_pages (chapter_id);
+
+-- A creator's working copy, and the library's answer to it.
+create table public.comic_submissions (
+  id text primary key check (id ~ '^[a-z0-9-]{1,64}$'),
+  creator_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  title text not null default '' check (char_length(title) <= 80),
+  description text not null default '' check (char_length(description) <= 400),
+  department text not null default '' check (char_length(department) <= 40),
+  format text not null default '' check (char_length(format) <= 40),
+  language text not null default '' check (char_length(language) <= 40),
+  age text not null default '' check (char_length(age) <= 20),
+  cover_path text not null default '',
+  pages jsonb not null default '[]' check (jsonb_typeof(pages) = 'array' and jsonb_array_length(pages) <= 60),
+  chapters jsonb not null default '[]' check (jsonb_typeof(chapters) = 'array' and jsonb_array_length(chapters) <= 60),
+  status text not null default 'draft' check (status in ('draft', 'submitted', 'changes', 'published')),
+  note text not null default '' check (char_length(note) <= 600),
+  updated_at timestamptz not null default now(), sent_at timestamptz, decided_at timestamptz
+);
+create index submissions_creator on public.comic_submissions (creator_id);
+create index submissions_waiting on public.comic_submissions (sent_at) where status = 'submitted';
+create table public.submission_decisions (
+  id bigint generated always as identity primary key,
+  submission_id text not null references public.comic_submissions (id) on delete cascade,
+  decided_by uuid references public.profiles (id) on delete set null,
+  status text not null, note text not null default '', created_at timestamptz not null default now()
+);
+create index decisions_submission on public.submission_decisions (submission_id);
+
+-- Readers' handwritten notes on a comic.
+create table public.reviews (
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  comic_id text not null references public.comics (id) on delete cascade,
+  stars smallint not null default 0 check (stars between 0 and 5),
+  title text not null default '' check (char_length(title) <= 48),
+  body text not null check (char_length(btrim(body)) between 1 and 320),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, comic_id)
+);
+create index reviews_comic on public.reviews (comic_id);
+create table public.reading_progress (
+  user_id uuid not null default auth.uid() references public.profiles (id) on delete cascade,
+  comic_id text not null references public.comics (id) on delete cascade,
+  page smallint not null check (page >= 0), pages smallint not null check (pages between 1 and 200),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, comic_id), check (page <= pages)
+);
+create index progress_comic on public.reading_progress (comic_id);
+
+create table public.reading_tables (id smallint primary key, name text not null, floor smallint not null default 0);
+-- One row while somebody sits at a table. Kept alive by a heartbeat; stale rows are swept away.
+create table public.reading_sessions (
+  id uuid primary key default gen_random_uuid(),
+  table_id smallint not null references public.reading_tables (id),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  guest_id uuid references public.profiles (id) on delete set null,
+  comic_id text references public.comics (id) on delete set null, -- empty when the reader keeps it private
+  turned smallint not null default 0 check (turned between 0 and 7),
+  live boolean not null default true, paused boolean not null default false, chat boolean not null default true,
+  mode text not null default 'silent' check (mode in ('silent', 'video')),
+  status text not null default 'chat' check (status in ('chat', 'quiet', 'away')),
+  hush boolean not null default false, asks boolean not null default true, seats boolean not null default true,
+  started_at timestamptz not null default now(), seen_at timestamptz not null default now(),
+  constraint one_reader_a_table unique (table_id), constraint one_table_a_reader unique (user_id)
+);
+create index sessions_guest on public.reading_sessions (guest_id) where guest_id is not null;
+create table public.seat_requests (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null references public.reading_sessions (id) on delete cascade,
+  from_id uuid not null references public.profiles (id) on delete cascade,
+  to_id uuid not null references public.profiles (id) on delete cascade,
+  state text not null default 'asked' check (state in ('asked', 'yes', 'no', 'left')),
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+  unique (session_id, from_id)
+);
+create index seat_requests_from on public.seat_requests (from_id);
+create index seat_requests_to on public.seat_requests (to_id);
+
+-- Private conversations: nothing opens until the other reader says yes.
+create table public.conversations (
+  id uuid primary key default gen_random_uuid(),
+  a uuid not null references public.profiles (id) on delete cascade,
+  b uuid not null references public.profiles (id) on delete cascade,
+  asked_by uuid not null references public.profiles (id) on delete cascade,
+  state text not null default 'asked' check (state in ('asked', 'open', 'declined', 'ended')),
+  read_a timestamptz not null default now(), read_b timestamptz not null default now(),
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+  check (a < b), unique (a, b)
+);
+create index conversations_b on public.conversations (b);
+create table public.messages (
+  id uuid primary key default gen_random_uuid(),
+  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  sender_id uuid not null references public.profiles (id) on delete cascade,
+  body text not null check (char_length(btrim(body)) between 1 and 280),
+  reaction text check (reaction in ('heart', 'star', 'laugh', 'gasp')),
+  created_at timestamptz not null default clock_timestamp()
+);
+create index messages_conversation on public.messages (conversation_id, created_at desc);
+create index messages_sender on public.messages (sender_id);
+-- Notes passed around a public reading table.
+create table public.room_messages (
+  id uuid primary key default gen_random_uuid(),
+  session_id uuid not null references public.reading_sessions (id) on delete cascade,
+  sender_id uuid not null references public.profiles (id) on delete cascade,
+  sender_name text not null, body text not null check (char_length(btrim(body)) between 1 and 140),
+  created_at timestamptz not null default clock_timestamp()
+);
+create index room_messages_session on public.room_messages (session_id, created_at desc);
+create index room_messages_sender on public.room_messages (sender_id);
+
+create table public.menu_items (
+  id text primary key, name text not null, note text not null default '', category text not null default 'Coffee',
+  available boolean not null default true, sort smallint not null default 0
+);
+create sequence private.order_no start 1001;
+create table public.coffee_orders (
+  id uuid primary key default gen_random_uuid(),
+  number text not null unique,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  instructions text not null default '' check (char_length(instructions) <= 240),
+  status text not null default 'received' check (status in ('received', 'preparing', 'ready', 'completed', 'cancelled')),
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+create index orders_user on public.coffee_orders (user_id, created_at desc);
+create index orders_open on public.coffee_orders (created_at) where status in ('received', 'preparing', 'ready');
+create table public.coffee_order_items (
+  order_id uuid not null references public.coffee_orders (id) on delete cascade,
+  item_id text not null references public.menu_items (id), name text not null,
+  quantity smallint not null check (quantity between 1 and 20), primary key (order_id, item_id)
+);
+create index order_items_item on public.coffee_order_items (item_id);
+
+create table private.hits (user_id uuid not null, kind text not null, at timestamptz not null default clock_timestamp());
+create index hits_recent on private.hits (user_id, kind, at);
+-- Everything that needs more than "this row is mine" goes through a function that checks it.
+create function private.limit_to(k text, most int, during interval) returns void language plpgsql security definer set search_path = '' as $$
+begin
+  delete from private.hits where user_id = auth.uid() and kind = k and at < clock_timestamp() - during;
+  if (select count(*) from private.hits where user_id = auth.uid() and kind = k) >= most then raise exception 'slow_down' using errcode = 'P0001', hint = 'Too many at once. Wait a little and try again.'; end if;
+  insert into private.hits (user_id, kind) values (auth.uid(), k);
+end $$;
+create function public.is_admin() returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from public.admins where user_id = (select auth.uid())) $$;
+create function public.is_creator() returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from public.creator_profiles where user_id = (select auth.uid())) $$;
+-- A guest walks in without an account; a member has signed up.
+create function public.is_member() returns boolean language sql stable set search_path = '' as $$ select (select auth.uid()) is not null and coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) = false $$;
+create function private.need_user() returns uuid language plpgsql stable set search_path = '' as $$ begin if auth.uid() is null then raise exception 'sign_in' using errcode = '42501'; end if; return auth.uid(); end $$;
+create function private.walled(x uuid, y uuid) returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from public.blocks where (blocker = x and blocked = y) or (blocker = y and blocked = x)) $$;
+
+create function private.new_user() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.profiles (id, name, avatar) values (new.id, left(coalesce(new.raw_user_meta_data ->> 'name', ''), 24), floor(random() * 6)) on conflict do nothing;
+  insert into public.user_preferences (user_id) values (new.id) on conflict do nothing; return new;
+end $$;
+create trigger on_auth_user_created after insert on auth.users for each row execute function private.new_user();
+create function private.touch() returns trigger language plpgsql set search_path = '' as $$ begin new.updated_at := now(); return new; end $$;
+create trigger touch before update on public.user_preferences for each row execute function private.touch();
+create trigger touch before insert or update on public.reviews for each row execute function private.touch();
+create trigger touch before insert or update on public.reading_progress for each row execute function private.touch();
+create trigger touch before update on public.coffee_orders for each row execute function private.touch();
+create trigger touch before update on public.seat_requests for each row execute function private.touch();
+
+/* ---------- reading tables ---------- */
+create function private.sweep() returns void language sql security definer set search_path = '' as $$ delete from public.reading_sessions where seen_at < now() - interval '75 seconds' $$;
+create function public.take_seat(p_table int, p_comic text, p_turned int, p_live boolean, p_paused boolean, p_chat boolean, p_mode text) returns public.reading_sessions language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user(); p public.user_preferences; s public.reading_sessions; t int;
+begin
+  perform private.limit_to('seat', 20, interval '10 minutes'); perform private.sweep(); select * into p from public.user_preferences where user_id = me;
+  if p.hidden then raise exception 'hidden'; end if; delete from public.reading_sessions where user_id = me; perform pg_advisory_xact_lock(4711); -- one chair, one person
+  t := p_table; if exists (select 1 from public.reading_sessions where table_id = t) then select r.id into t from public.reading_tables r where not exists (select 1 from public.reading_sessions q where q.table_id = r.id) order by r.id limit 1; end if;
+  if t is null then raise exception 'full'; end if;
+  insert into public.reading_sessions (table_id, user_id, comic_id, turned, live, paused, chat, mode, status, hush, asks, seats)
+  values (t, me, case when p.hush then null else p_comic end, case when p.hush then 0 else p_turned end, p_live and not p.hush, p_paused, p_chat, p_mode, p.status, p.hush, p.asks, p.seats) returning * into s; return s;
+end $$;
+create function public.update_seat(p_comic text, p_turned int, p_live boolean, p_paused boolean, p_chat boolean, p_mode text) returns public.reading_sessions language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user(); p public.user_preferences; s public.reading_sessions;
+begin
+  select * into p from public.user_preferences where user_id = me;
+  update public.reading_sessions set comic_id = case when p.hush then null else p_comic end, turned = case when p.hush then 0 else p_turned end, live = p_live and not p.hush, paused = p_paused, chat = p_chat, mode = p_mode, status = p.status, hush = p.hush, asks = p.asks, seats = p.seats, seen_at = now() where user_id = me returning * into s; return s;
+end $$;
+create function public.keep_seat() returns boolean language plpgsql security definer set search_path = '' as $$ begin perform private.sweep(); update public.reading_sessions set seen_at = now() where user_id = private.need_user(); return found; end $$;
+create function public.leave_seat() returns void language sql security definer set search_path = '' as $$ delete from public.reading_sessions where user_id = auth.uid() $$;
+create function public.ask_seat(p_to uuid) returns text language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user(); s public.reading_sessions;
+begin
+  perform private.limit_to('ask_seat', 12, interval '10 minutes'); perform private.sweep(); select * into s from public.reading_sessions where user_id = p_to;
+  if s.id is null then return 'gone'; end if; if me = p_to or s.guest_id is not null or not s.seats or s.status = 'away' or private.walled(me, p_to) then return 'no'; end if;
+  insert into public.seat_requests (session_id, from_id, to_id) values (s.id, me, p_to) on conflict (session_id, from_id) do update set state = 'asked'; return 'asked';
+end $$;
+create function public.answer_seat(p_from uuid, p_yes boolean) returns text language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user(); s public.reading_sessions; r public.seat_requests;
+begin
+  select * into s from public.reading_sessions where user_id = me for update; if s.id is null then return 'gone'; end if;
+  select * into r from public.seat_requests where session_id = s.id and from_id = p_from and state = 'asked'; if r.id is null then return 'gone'; end if;
+  if p_yes and s.guest_id is null then update public.reading_sessions set guest_id = p_from where id = s.id; update public.seat_requests set state = 'yes' where id = r.id; perform private.open_talk(p_from, me); return 'yes'; end if;
+  update public.seat_requests set state = 'no' where id = r.id; return 'no';
+end $$;
+-- Either of the two may end reading together.
+create function public.part_seat(p_other uuid) returns void language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user();
+begin
+  update public.seat_requests set state = 'left' where state in ('yes', 'asked') and ((from_id = me and to_id = p_other) or (from_id = p_other and to_id = me));
+  update public.reading_sessions set guest_id = null where (user_id = me and guest_id = p_other) or (user_id = p_other and guest_id = me);
+end $$;
+create function public.pass_note(p_session uuid, p_text text) returns uuid language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user(); s public.reading_sessions; i uuid;
+begin
+  perform private.limit_to('note', 12, interval '1 minute'); select * into s from public.reading_sessions where id = p_session;
+  if s.id is null or not s.live or not s.chat or private.walled(me, s.user_id) then raise exception 'closed'; end if;
+  insert into public.room_messages (session_id, sender_id, sender_name, body) values (s.id, me, coalesce(nullif((select name from public.profiles where id = me), ''), 'A reader'), left(btrim(p_text), 140)) returning id into i; return i;
+end $$;
+
+/* ---------- private conversations ---------- */
+create function private.open_talk(x uuid, y uuid) returns void language sql security definer set search_path = '' as $$
+  insert into public.conversations (a, b, asked_by, state) values (least(x, y), greatest(x, y), x, 'open') on conflict (a, b) do update set state = 'open', updated_at = now() $$;
+create function public.say_hello(p_to uuid, p_id uuid, p_text text) returns text language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user(); p public.user_preferences; c public.conversations; body text := left(btrim(p_text), 140);
+begin
+  if me = p_to or body = '' then return 'no'; end if; perform private.limit_to('hello', 10, interval '10 minutes');
+  select * into p from public.user_preferences where user_id = p_to; if p.user_id is null then return 'gone'; end if;
+  select * into c from public.conversations where a = least(me, p_to) and b = greatest(me, p_to) for update;
+  if private.walled(me, p_to) then return 'no'; end if;
+  if c.state = 'open' then insert into public.messages (id, conversation_id, sender_id, body) values (p_id, c.id, me, body); update public.conversations set updated_at = now() where id = c.id; return 'open'; end if;
+  if c.state = 'asked' and c.asked_by = p_to then insert into public.messages (id, conversation_id, sender_id, body) values (p_id, c.id, me, body); update public.conversations set state = 'open', updated_at = now() where id = c.id; return 'open'; end if;
+  if not p.asks or p.status = 'away' then return 'no'; end if;
+  if c.state = 'declined' and c.asked_by = me and c.updated_at > now() - interval '1 hour' then return 'no'; end if;
+  if c.id is null then insert into public.conversations (a, b, asked_by) values (least(me, p_to), greatest(me, p_to), me) returning * into c;
+  elsif c.state <> 'asked' then update public.conversations set state = 'asked', asked_by = me, updated_at = now() where id = c.id; end if;
+  if (select count(*) from public.messages where conversation_id = c.id and sender_id = me and created_at > c.updated_at - interval '1 second') < 3 then insert into public.messages (id, conversation_id, sender_id, body) values (p_id, c.id, me, body); end if; return 'asked';
+end $$;
+create function private.my_talk(p_other uuid) returns public.conversations language sql stable security definer set search_path = '' as $$ select * from public.conversations where a = least(auth.uid(), p_other) and b = greatest(auth.uid(), p_other) $$;
+create function public.answer_hello(p_from uuid, p_yes boolean) returns boolean language plpgsql security definer set search_path = '' as $$
+begin update public.conversations set state = case when p_yes then 'open' else 'declined' end, updated_at = now() where id = (private.my_talk(p_from)).id and state = 'asked' and asked_by = p_from; return found; end $$;
+create function public.send_message(p_to uuid, p_id uuid, p_text text) returns void language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user(); c public.conversations := private.my_talk(p_to);
+begin
+  if c.id is null or c.state <> 'open' or private.walled(me, p_to) then raise exception 'closed'; end if; perform private.limit_to('message', 30, interval '1 minute');
+  insert into public.messages (id, conversation_id, sender_id, body) values (p_id, c.id, me, left(btrim(p_text), 280)); update public.conversations set updated_at = now() where id = c.id;
+end $$;
+create function public.react_message(p_id uuid, p_reaction text) returns void language sql security definer set search_path = '' as $$
+  update public.messages m set reaction = p_reaction from public.conversations c where m.id = p_id and c.id = m.conversation_id and m.sender_id <> auth.uid() and auth.uid() in (c.a, c.b) $$;
+create function public.mark_read(p_other uuid) returns void language sql security definer set search_path = '' as $$
+  update public.conversations set read_a = case when a = auth.uid() then clock_timestamp() else read_a end, read_b = case when b = auth.uid() then clock_timestamp() else read_b end where a = least(auth.uid(), p_other) and b = greatest(auth.uid(), p_other) $$;
+create function public.end_talk(p_other uuid) returns void language sql security definer set search_path = '' as $$
+  update public.conversations set state = 'ended', updated_at = now() where a = least(auth.uid(), p_other) and b = greatest(auth.uid(), p_other) and state in ('asked', 'open') $$;
+
+/* ---------- the coffee counter ---------- */
+create function public.place_order(p_items jsonb, p_note text default '') returns public.coffee_orders language plpgsql security definer set search_path = '' as $$
+declare me uuid := private.need_user(); o public.coffee_orders; n int;
+begin
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 30 then raise exception 'empty'; end if; perform private.limit_to('order', 5, interval '10 minutes');
+  select count(*) into n from jsonb_to_recordset(p_items) as i(id text, quantity int) join public.menu_items m on m.id = i.id and m.available where i.quantity between 1 and 20;
+  if n <> jsonb_array_length(p_items) then raise exception 'unavailable'; end if;
+  insert into public.coffee_orders (number, user_id, instructions) values ('CC-' || nextval('private.order_no'), me, left(btrim(coalesce(p_note, '')), 240)) returning * into o;
+  insert into public.coffee_order_items (order_id, item_id, name, quantity) select o.id, m.id, m.name, i.quantity from jsonb_to_recordset(p_items) as i(id text, quantity int) join public.menu_items m on m.id = i.id; return o;
+end $$;
+create function public.cancel_order(p_id uuid) returns boolean language plpgsql security definer set search_path = '' as $$ begin update public.coffee_orders set status = 'cancelled' where id = p_id and user_id = auth.uid() and status = 'received'; return found; end $$;
+create function public.set_order_status(p_id uuid, p_status text) returns void language plpgsql security definer set search_path = '' as $$ begin if not public.is_admin() then raise exception 'not_allowed' using errcode = '42501'; end if; update public.coffee_orders set status = p_status where id = p_id; end $$;
+
+/* ---------- publishing ---------- */
+create function public.submit_comic(p_id text) returns void language plpgsql security definer set search_path = '' as $$
+declare s public.comic_submissions; me uuid := private.need_user();
+begin
+  select * into s from public.comic_submissions where id = p_id and creator_id = me for update;
+  if s.id is null or s.status not in ('draft', 'changes') or not public.is_creator() then raise exception 'not_allowed' using errcode = '42501'; end if; perform private.limit_to('submit', 10, interval '1 day');
+  if btrim(s.title) = '' or btrim(s.description) = '' or s.department = '' or s.format = '' or s.language = '' or s.age = '' or s.cover_path = '' or jsonb_array_length(s.pages) < 2 then raise exception 'incomplete'; end if;
+  if exists (select 1 from (select s.cover_path as p union all select jsonb_array_elements_text(s.pages)) q where split_part(p, '/', 1) <> me::text or not exists (select 1 from storage.objects o where o.bucket_id = 'comics' and o.name = p)) then raise exception 'missing_file'; end if;
+  update public.comic_submissions set status = 'submitted', sent_at = now(), updated_at = now(), note = '' where id = p_id;
+end $$;
+create function public.withdraw_comic(p_id text) returns void language sql security definer set search_path = '' as $$ update public.comic_submissions set status = 'draft', updated_at = now() where id = p_id and creator_id = auth.uid() and status = 'submitted' $$;
+create function public.decide_submission(p_id text, p_status text, p_note text) returns void language plpgsql security definer set search_path = '' as $$
+declare s public.comic_submissions; k int; ch jsonb; cid bigint; at_page int; next_page int; many int;
+begin
+  if not public.is_admin() then raise exception 'not_allowed' using errcode = '42501'; end if; if p_status not in ('changes', 'published') then raise exception 'bad_status'; end if;
+  select * into s from public.comic_submissions where id = p_id and status = 'submitted' for update; if s.id is null then raise exception 'gone'; end if;
+  update public.comic_submissions set status = p_status, note = left(btrim(coalesce(p_note, '')), 600), decided_at = now() where id = p_id;
+  insert into public.submission_decisions (submission_id, decided_by, status, note) values (p_id, auth.uid(), p_status, left(coalesce(p_note, ''), 600)); if p_status <> 'published' then return; end if;
+  many := jsonb_array_length(s.pages);
+  insert into public.comics (id, source, creator_id, title, author, description, department, format, language, age, cover_path, page_count)
+  values (s.id, 'creator', s.creator_id, s.title, (select pen from public.creator_profiles where user_id = s.creator_id), s.description, s.department, s.format, s.language, s.age, s.cover_path, many);
+  -- chapters are [{ "title": "...", "from": 1 }]; without any, the whole comic is one
+  ch := case when jsonb_array_length(s.chapters) = 0 then '[{"title":"","from":1}]'::jsonb else s.chapters end; if (ch -> 0 ->> 'from')::int > 1 then ch := '[{"title":"","from":1}]'::jsonb || ch; end if;
+  for k in 0 .. jsonb_array_length(ch) - 1 loop
+    at_page := greatest(1, (ch -> k ->> 'from')::int); next_page := coalesce((ch -> (k + 1) ->> 'from')::int, many + 1);
+    insert into public.comic_chapters (comic_id, n, title) values (s.id, k + 1, left(coalesce(ch -> k ->> 'title', ''), 80)) returning id into cid;
+    insert into public.comic_pages (comic_id, chapter_id, n, path) select s.id, cid, i, s.pages ->> (i - 1) from generate_series(at_page, least(next_page - 1, many)) i;
+  end loop;
+end $$;
+-- How far people read, without saying who.
+create function public.creator_stats() returns table (comic_id text, readers bigint, finished bigint, share numeric, last timestamptz) language sql stable security definer set search_path = '' as $$
+  select c.id, count(p.user_id), count(*) filter (where p.page >= p.pages), coalesce(avg(p.page::numeric / p.pages), 0), max(p.updated_at) from public.comics c left join public.reading_progress p on p.comic_id = c.id where c.creator_id = auth.uid() group by c.id $$;
+
+-- Only signed-in visitors (guests included) may call these; nobody may call the private ones.
+revoke execute on all functions in schema public from public, anon;
+revoke execute on all functions in schema private from public, anon, authenticated;
+grant execute on all functions in schema public to authenticated;
+grant execute on function public.is_admin(), public.is_creator(), public.is_member() to anon;
+-- Real ratings and readers for each comic, counted from what people actually did.
+create function public.comic_stats() returns table (comic_id text, rating numeric, ratings bigint, readers bigint) language sql stable security definer set search_path = '' as $$
+  select c.id, round(coalesce((select avg(nullif(r.stars, 0)) from public.reviews r where r.comic_id = c.id), 0), 1), (select count(*) from public.reviews r where r.comic_id = c.id and r.stars > 0), (select count(*) from public.reading_progress p where p.comic_id = c.id) from public.comics c where c.published $$;
+revoke execute on function public.comic_stats() from public, anon; grant execute on function public.comic_stats() to authenticated;
+-- Row Level Security: closed unless a line below opens it.
+do $$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' loop execute format('alter table public.%I enable row level security', t); execute format('revoke all on public.%I from anon, authenticated', t); end loop; end $$;
+
+grant select on public.comics, public.comic_chapters, public.comic_pages, public.reviews, public.reading_tables, public.menu_items to anon, authenticated;
+create policy "published comics" on public.comics for select to anon, authenticated using (published or (select public.is_admin()));
+create policy "chapters of published comics" on public.comic_chapters for select to anon, authenticated using (exists (select 1 from public.comics c where c.id = comic_id));
+create policy "pages of published comics" on public.comic_pages for select to anon, authenticated using (exists (select 1 from public.comics c where c.id = comic_id));
+create policy "everyone reads notes" on public.reviews for select to anon, authenticated using (true);
+create policy "tables" on public.reading_tables for select to anon, authenticated using (true);
+create policy "menu" on public.menu_items for select to anon, authenticated using (true);
+grant update (available) on public.menu_items to authenticated;
+create policy "admins manage the menu" on public.menu_items for update to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+
+-- the card others may see: name, face and introduction
+grant select on public.profiles to authenticated; grant update (name, avatar, bio) on public.profiles to authenticated;
+create policy "reader cards" on public.profiles for select to authenticated using (true);
+create policy "my card" on public.profiles for update to authenticated using (id = (select auth.uid())) with check (id = (select auth.uid()));
+grant select, update (status, hush, hidden, asks, seats) on public.user_preferences to authenticated;
+create policy "my preferences" on public.user_preferences for select to authenticated using (user_id = (select auth.uid()));
+create policy "change my preferences" on public.user_preferences for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+grant select, insert, delete on public.blocks to authenticated;
+create policy "my blocks" on public.blocks for all to authenticated using (blocker = (select auth.uid())) with check (blocker = (select auth.uid()));
+grant select on public.admins to authenticated;
+create policy "am I an admin" on public.admins for select to authenticated using (user_id = (select auth.uid()));
+
+grant select, insert (user_id, pen, bio), update (pen, bio) on public.creator_profiles to authenticated;
+create policy "pen names" on public.creator_profiles for select to authenticated using (true);
+create policy "members become creators" on public.creator_profiles for insert to authenticated with check (user_id = (select auth.uid()) and (select public.is_member()));
+create policy "my pen name" on public.creator_profiles for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+grant select, delete, insert (id, creator_id, title, description, department, format, language, age, cover_path, pages, chapters, updated_at), update (title, description, department, format, language, age, cover_path, pages, chapters, updated_at) on public.comic_submissions to authenticated;
+create policy "my comics, or all for the library" on public.comic_submissions for select to authenticated using (creator_id = (select auth.uid()) or ((select public.is_admin()) and status <> 'draft'));
+create policy "creators start drafts" on public.comic_submissions for insert to authenticated with check (creator_id = (select auth.uid()) and status = 'draft' and (select public.is_creator()));
+create policy "edit before review" on public.comic_submissions for update to authenticated using (creator_id = (select auth.uid()) and status in ('draft', 'changes')) with check (creator_id = (select auth.uid()) and status in ('draft', 'changes'));
+create policy "delete a draft" on public.comic_submissions for delete to authenticated using (creator_id = (select auth.uid()) and status in ('draft', 'changes'));
+grant select on public.submission_decisions to authenticated;
+create policy "decisions about my comics" on public.submission_decisions for select to authenticated using ((select public.is_admin()) or exists (select 1 from public.comic_submissions s where s.id = submission_id and s.creator_id = (select auth.uid())));
+
+grant insert, update, delete on public.reviews to authenticated;
+create policy "write my note" on public.reviews for insert to authenticated with check (user_id = (select auth.uid()));
+create policy "change my note" on public.reviews for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy "remove my note" on public.reviews for delete to authenticated using (user_id = (select auth.uid()));
+grant select, insert, update on public.reading_progress to authenticated;
+create policy "my progress" on public.reading_progress for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+grant select on public.reading_sessions, public.seat_requests, public.conversations, public.messages, public.room_messages, public.coffee_orders, public.coffee_order_items to authenticated;
+create policy "who sits where" on public.reading_sessions for select to authenticated using (true);
+create policy "my chair requests" on public.seat_requests for select to authenticated using ((select auth.uid()) in (from_id, to_id));
+create policy "my conversations" on public.conversations for select to authenticated using ((select auth.uid()) in (a, b));
+create policy "messages between the two of us" on public.messages for select to authenticated using (exists (select 1 from public.conversations c where c.id = conversation_id and (select auth.uid()) in (c.a, c.b)));
+create policy "notes at a live table" on public.room_messages for select to authenticated using (exists (select 1 from public.reading_sessions s where s.id = session_id and (s.live or s.user_id = (select auth.uid()))));
+create policy "my orders" on public.coffee_orders for select to authenticated using (user_id = (select auth.uid()) or (select public.is_admin()));
+create policy "what I ordered" on public.coffee_order_items for select to authenticated using (exists (select 1 from public.coffee_orders o where o.id = order_id and (o.user_id = (select auth.uid()) or (select public.is_admin()))));
+
+-- Pictures. One private bucket: your own folder, plus the pages of published comics.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values ('comics', 'comics', false, 8388608, array['image/jpeg', 'image/png', 'image/webp']) on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+create function private.on_show(p text) returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from public.comics where cover_path = p and published) or exists (select 1 from public.comic_pages g join public.comics c on c.id = g.comic_id where g.path = p and c.published) $$;
+create function private.under_review(p text) returns boolean language sql stable security definer set search_path = '' as $$ select public.is_admin() and exists (select 1 from public.comic_submissions s where s.creator_id::text = split_part(p, '/', 1) and s.status <> 'draft' and (s.cover_path = p or s.pages ? p)) $$;
+create function private.waiting(p text) returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from public.comic_submissions s where s.status = 'submitted' and s.creator_id::text = split_part(p, '/', 1) and (s.cover_path = p or s.pages ? p)) $$;
+create index comics_cover on public.comics (cover_path) where cover_path is not null;
+grant usage on schema private to anon, authenticated; revoke execute on function private.on_show(text), private.under_review(text), private.waiting(text) from public; grant execute on function private.on_show(text), private.under_review(text), private.waiting(text) to anon, authenticated;
+create policy "see comic pictures" on storage.objects for select to anon, authenticated using (bucket_id = 'comics' and ((storage.foldername(name))[1] = (select auth.uid())::text or private.on_show(name) or private.under_review(name)));
+create policy "creators upload to their folder" on storage.objects for insert to authenticated with check (bucket_id = 'comics' and (storage.foldername(name))[1] = (select auth.uid())::text and (select public.is_creator()) and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.(jpg|png|webp)$');
+create policy "remove my unpublished pictures" on storage.objects for delete to authenticated using (bucket_id = 'comics' and (storage.foldername(name))[1] = (select auth.uid())::text and not private.on_show(name) and not private.waiting(name));
+
+-- Presence and movement travel on one private channel. Nothing here is stored.
+create policy "hear the library" on realtime.messages for select to authenticated using ((select realtime.topic()) = 'library' and extension in ('broadcast', 'presence'));
+create policy "be in the library" on realtime.messages for insert to authenticated with check ((select realtime.topic()) = 'library' and extension in ('broadcast', 'presence'));
+
+-- Live updates. Row Level Security is applied to every one of these before it is sent.
+alter publication supabase_realtime add table public.reading_sessions, public.seat_requests, public.conversations, public.messages, public.room_messages, public.coffee_orders, public.menu_items, public.reviews;
+-- Made by tools/local/seed.mjs from the catalogue. Safe to run again.
+insert into public.comics (id, title, author, description, department, format, language, age, page_count) values
+('moon-kite', 'Milo and the Moon Kite', 'Tilda Marrow', 'The moon has caught a cold and cannot rise. Milo has a kite, a very long string and a plan.', 'kids-family', 'Graphic Novel', 'English', 'All ages', 10),
+('sneezed-stars', 'The Elephant Who Sneezed Stars', 'Oba Finch', 'Every time Bolo sneezes, a star pops out. It is wonderful, until the whole savanna needs to sleep.', 'kids-family', 'Traditional Comic', 'English', 'All ages', 10),
+('tortoise-hare', 'The Tortoise and the Hare', 'Aesop, retold by Ines Calloway', 'The oldest race in the world, run once more by someone very quick and someone very steady.', 'kids-family', 'Traditional Comic', 'English', 'All ages', 10),
+('captain-button', 'Captain Button''s Bathtub', 'Pim Oyster', 'A cat who hates water sets sail in a bathtub, which turns out to be a very good way to stop hating water.', 'comedy-life', 'Traditional Comic', 'English', 'All ages', 10),
+('lion-mouse', 'The Lion and the Mouse', 'Aesop, retold by Ines Calloway', 'A small promise made to a very large animal, and the night it was kept.', 'kids-family', 'Traditional Comic', 'English', 'All ages', 10),
+('selfish-giant', 'The Selfish Giant', 'Oscar Wilde, retold by Ansel Reed', 'A giant builds a wall around his garden, and winter decides to stay inside it.', 'folklore-mythology', 'Graphic Novel', 'English', 'All ages', 10),
+('dragon-cartographer', 'The Last Dragon Cartographer', 'Rowan Thistle', 'Iva draws maps of places nobody returns from. The latest one is asleep, and it has wings.', 'fantasy-adventure', 'Graphic Novel', 'English', '10+', 10),
+('ember-gate', 'Ember of the Ninth Gate', 'Saoirse Vale', 'Eight gates have closed. Ember, lamplighter, has one match left and a door that knows her name.', 'fantasy-adventure', 'Graphic Novel', 'English', '13+', 10),
+('clockwork-sky', 'The Clockwork Sky', 'Bertrand Coyle', 'The sky has to be wound every morning. Today the key is missing, and so is the sunrise.', 'fantasy-adventure', 'Graphic Novel', 'English', '10+', 10),
+('tuntuni', 'টুনটুনি আর রাজার ধন', 'লোককথা, নতুন করে লেখা', 'ছোট্ট এক টুনটুনি রাজার একটা মোহর কুড়িয়ে পেল। তারপর রাজবাড়ির কারও আর শান্তি রইল না। A folk tale of a tiny bird, one gold coin and a very cross king.', 'special-collections', 'Traditional Comic', 'Bangla', 'All ages', 10),
+('bagh-mama', 'সুন্দরবনের বাঘ মামা', 'নীলয় দত্ত', 'বাঘ মামার ভীষণ দাঁতব্যথা, কিন্তু কাউকে বলতে লজ্জা পাচ্ছে। The fiercest tiger in the Sundarbans has a toothache, and only a honey collector’s daughter is brave enough to look.', 'special-collections', 'Traditional Comic', 'Bangla', 'All ages', 10),
+('bhuter-pathshala', 'ভূতের পাঠশালা', 'রুমানা কবির', 'মাঝরাতে পুরোনো স্কুলে ক্লাস বসে। ছাত্ররা সবাই ভূত, আর তারা মানুষকে ভীষণ ভয় পায়। At midnight the old schoolhouse fills with ghosts, all of them terrified of humans.', 'horror-supernatural', 'Traditional Comic', 'Bangla', '7+', 10),
+('midnight-train', 'The Midnight Train to Nowhere', 'Harlan Voss', 'Six passengers, five tickets, and a clock that has said midnight for three hours.', 'mystery-thriller', 'Graphic Novel', 'English', '13+', 10),
+('lighthouse-cipher', 'The Lighthouse Cipher', 'Maren Holt', 'The lamp at Gull Point is blinking a message. The keeper has been dead for forty years.', 'mystery-thriller', 'Graphic Novel', 'English', '10+', 10),
+('stole-silence', 'Who Stole the Silence?', 'Edie Quill', 'The quietest library in the city has become impossibly loud. Inspector Merle suspects a book.', 'mystery-thriller', 'Graphic Novel', 'English', '10+', 10),
+('fox-rain', 'The Fox Who Married the Rain', 'Old tale, retold by Junko Arai', 'When the sun shines and it rains at once, somewhere a fox is getting married. This is the first time it happened.', 'folklore-mythology', 'Graphic Novel', 'English', 'All ages', 10),
+('anansi', 'Anansi and the Pot of Wisdom', 'Akan tale, retold by Kwame Adusei', 'Anansi owns all the wisdom in the world. Now he only has to hide it from everybody, including his son.', 'folklore-mythology', 'Traditional Comic', 'English', 'All ages', 10),
+('behula', 'Behula''s River', 'Bengali legend, retold by Mitali Sen', 'A bride sets out on a raft to argue with the gods. From the old songs of the Bengal delta.', 'folklore-mythology', 'Graphic Novel', 'English', '10+', 10),
+('sakura-signal', 'Sakura Signal', 'Haru Mizuno', 'Tokyo. A repair robot keeps one broken traffic light working, because a girl once said thank you.', 'manga-east-asian', 'Manga', 'English', '10+', 10),
+('chat-montmartre', 'The Cat of Rue Lepic', 'Odile Marchand', 'Paris, by rooftop. A cat with three homes and three names is invited to all three dinners at once.', 'comedy-life', 'Graphic Novel', 'English', 'All ages', 10),
+('baobab-radio', 'Baobab Radio', 'Awa Ndiaye', 'Outside Dakar, a girl builds a radio station inside a hollow baobab. The first caller is the tree.', 'special-collections', 'Graphic Novel', 'English', 'All ages', 10),
+('gravity-girl', 'The Girl Who Fixed Gravity', 'Zadie Orrin', 'One Tuesday the whole town begins to float. Only the plumber’s daughter has the right spanner.', 'scifi-cyberpunk', 'Graphic Novel', 'English', '7+', 10),
+('chander-dakghar', 'চাঁদের ডাকঘর', 'তানিয়া সেনগুপ্ত', 'চাঁদে একটাই ডাকঘর, আর একজনই ডাকপিয়ন, একটা পুরোনো রোবট। The Moon has one post office and one postman, an old robot with a letter nobody has claimed.', 'scifi-cyberpunk', 'Graphic Novel', 'Bangla', 'All ages', 10),
+('rust-radio', 'Rust and the Radio Star', 'Callum Bray', 'A scrapyard robot hears a star singing on a broken radio, and sets out to sing back.', 'scifi-cyberpunk', 'Graphic Novel', 'English', 'All ages', 10),
+('number-nine', 'The Polite Ghost of Number Nine', 'Harriet Lowe', 'The ghost at Number Nine has excellent manners. That is exactly why nobody has noticed him for eighty years.', 'horror-supernatural', 'Graphic Novel', 'English', '7+', 10),
+('nishir-dak', 'নিশির ডাক', 'লোকবিশ্বাস থেকে, লেখা: অরিন্দম পাল', 'রাতে কেউ একবার ডাকলে সাড়া দিতে নেই। কিন্তু ঝুমু তিনবার গুনতে ভুলে গেল। In Bengal, they say never to answer a voice at night until it calls three times. Jhumu loses count.', 'horror-supernatural', 'Traditional Comic', 'Bangla', '7+', 10),
+('lantern-stay', 'The Lantern That Stayed Lit', 'Morag Fell', 'Every lamp on the moor goes out at midnight, except one. A boy goes to find out who is keeping it.', 'horror-supernatural', 'Graphic Novel', 'English', '10+', 10),
+('comet-club', 'Comet Club!', 'Ren Takagi', 'The worst running club in the prefecture has one member, one coach and one very fast rival.', 'manga-east-asian', 'Manga', 'English', 'All ages', 10),
+('letters-pear', 'Letters Under the Pear Tree', 'Mio Hanazawa', 'Yuna leaves a letter to nobody in a hollow tree. The next morning, somebody has answered.', 'manga-east-asian', 'Manga', 'English', '10+', 10),
+('night-noodle', 'The Last Noodle Cart', 'Shigeo Ando', 'After midnight, a former bodyguard sells noodles to people who cannot sleep.', 'manga-east-asian', 'Manga', 'English', '13+', 10),
+('rent-day', 'Two Kettles', 'Kanae Mori', 'Two women in their thirties share a flat, a wall and exactly nothing else, until the kettle breaks.', 'manga-east-asian', 'Manga', 'English', '13+', 10),
+('gate-seoul', 'The Lift to Floor Zero', 'Seo Ha-jin', 'A delivery rider presses a lift button that was not there yesterday.', 'manga-east-asian', 'Webtoon', 'English', '13+', 10),
+('jade-kite', 'The Jade Kite', 'Lin Yuehua', 'In old Suzhou, a kite maker is ordered to build a kite big enough to carry an emperor’s complaint to heaven.', 'manga-east-asian', 'Manhua', 'English', 'All ages', 10),
+('captain-lantern', 'Captain Lantern', 'Dee Marlowe', 'By day she reads gas meters. By night she is the only hero on the 14 bus.', 'superhero-western', 'Traditional Comic', 'English', '10+', 10),
+('spare-parts', 'Zine for a Broken Bicycle', 'Juno Park-Reyes', 'Twelve small panels about a bicycle, a break-up and a borrowed spanner.', 'superhero-western', 'Traditional Comic', 'English', '13+', 10),
+('salt-house', 'The Salt House', 'Ewan Strachan', 'Three generations, one house by the sea, and a tide that comes a little higher every year.', 'superhero-western', 'Graphic Novel', 'English', '10+', 10),
+('dust-devil', 'Sundown at Dry Creek', 'Hank Delacroix', 'The fastest hand in the territory has not drawn a gun in twenty years. She draws horses.', 'superhero-western', 'Traditional Comic', 'English', '10+', 10),
+('pigeon-post', 'The Wizard of Bus Stop Nine', 'Farida Osei', 'There is a door between two bus stops. It opens for anyone who has just missed the bus.', 'fantasy-adventure', 'Graphic Novel', 'English', '7+', 10),
+('neon-monsoon', 'Neon Monsoon', 'Arjun Vaidya', 'In New Mumbai, 2091, memory is currency. A pickpocket steals one that wants to go home.', 'scifi-cyberpunk', 'Webtoon', 'English', '13+', 10),
+('yesterday-key', 'The Clockmaker’s Second Yesterday', 'Ottilie Brandt', 'She can go back one day, once. She has already used it, and cannot remember why.', 'scifi-cyberpunk', 'Graphic Novel', 'English', '10+', 10),
+('monster-lodger', 'Under the Bed, Second Class', 'Barnaby Tuck', 'The monster under Priya’s bed has a complaint, and it is about her.', 'horror-supernatural', 'Graphic Novel', 'English', '7+', 10),
+('bakery-seven', 'Sept minutes jusqu’à la boulangerie', 'Colette Amar', 'Une boulangerie, un livreur maladroit et une phrase à dire. A short love story in French about a shy delivery man and one sentence he keeps failing to say.', 'romance-drama', 'Graphic Novel', 'French', 'All ages', 10),
+('jam-jars', 'Nine Jars of Plum Jam', 'Danica Vuković', 'Grandmother left nine jars of jam and nine relatives who are not speaking to each other.', 'romance-drama', 'Graphic Novel', 'English', '10+', 10),
+('bench-park', 'El banco del kilómetro cuatro', 'Mateo Salcedo', 'Dos desconocidos comparten un banco cada jueves. A quiet story in Spanish about two strangers, one bench and a lot of Thursdays.', 'romance-drama', 'Graphic Novel', 'Spanish', 'All ages', 10),
+('blue-coat', 'My Father’s Blue Coat', 'Ngozi Adeyemi', 'The coat is much too big. That is not the reason she cannot wear it yet.', 'romance-drama', 'Graphic Novel', 'English', '10+', 10),
+('empty-cup', 'The Master of the Empty Cup', 'Wei Dong', 'A proud young fighter climbs three thousand steps to learn the last technique. The master hands him a broom.', 'action-martial', 'Manhua', 'English', '10+', 10),
+('shield-maiden', 'Sigrun Holds the Bridge', 'Torunn Aas', 'One warrior, one bridge, one hundred raiders, and a very long conversation.', 'action-martial', 'Graphic Novel', 'English', '13+', 10),
+('extra-time', 'রানা, গোল দে!', 'সাইফ হায়দার', 'পাড়ার ফাইনাল, শেষ মিনিট, আর গোলকিপারের চশমা হারিয়ে গেছে। The neighbourhood final, the last minute, and the goalkeeper has lost his glasses.', 'action-martial', 'Traditional Comic', 'Bangla', 'All ages', 10),
+('why-sky', 'Why Is the Sky Blue at Lunchtime?', 'Dr. Imogen Pell', 'A real explanation of why the sky is blue by day and red at sunset, with a sandwich.', 'educational', 'Graphic Novel', 'English', '7+', 10),
+('ink-1971', 'কালির মিছিল', 'নাসরিন আখতার', '১৯৫২ সালের ফেব্রুয়ারি, ঢাকা। ভাষার জন্য এক কিশোরী পোস্টার লেখে। Dhaka, February 1952: a girl paints posters for the right to her own language. A story set during the Language Movement.', 'educational', 'Graphic Novel', 'Bangla', '10+', 10),
+('ada-engine', 'Ada and the Engine', 'Philippa Crane', 'The true story of Ada Lovelace, who saw what a calculating machine might one day become.', 'educational', 'Graphic Novel', 'English', '10+', 10),
+('fraction-pizza', 'The Case of the Missing Quarter', 'Oskar Lind', 'Someone has eaten part of the pizza. Detective Half and Inspector Third work out how much.', 'educational', 'Traditional Comic', 'English', '7+', 10),
+('ink-spill', 'The Drawing That Drew Back', 'Library Studio', 'An artist rubs out a mistake. The mistake objects. A sample of what a creator could publish here.', 'special-collections', 'Webtoon', 'English', 'All ages', 10),
+('rare-moth', 'The Parrot Who Ate a Library', 'Anonymous, about 1911', 'A facsimile in the style of an old penny comic: a parrot, a very dry book and a dangerous education.', 'special-collections', 'Traditional Comic', 'English', 'All ages', 10),
+('wrong-wedding', 'The Wrong Wedding', 'Priyanka Rao', 'Dev has eaten three plates, danced twice and given a speech. It is not his cousin’s wedding.', 'comedy-life', 'Webtoon', 'English', 'All ages', 10)
+on conflict (id) do update set title = excluded.title, author = excluded.author, description = excluded.description, department = excluded.department, format = excluded.format, language = excluded.language, age = excluded.age, page_count = excluded.page_count;
+insert into public.reading_tables (id, name) values (0, 'Doorway Table'), (1, 'Classics Table'), (2, 'Dragon Table'), (3, 'Detective Table'), (4, 'Storyteller Table'), (5, 'Traveller Table') on conflict (id) do update set name = excluded.name;
+insert into public.menu_items (id, name, note, category, sort) values
+('espresso', 'Espresso', 'Two shots, short and dark', 'Coffee', 0),
+('americano', 'Americano', 'Espresso let down with hot water', 'Coffee', 1),
+('cappuccino', 'Cappuccino', 'Equal parts coffee, milk and foam', 'Coffee', 2),
+('latte', 'Latte', 'Mostly milk, softly foamed', 'Coffee', 3),
+('mocha', 'Mocha', 'Latte with dark chocolate', 'Coffee', 4),
+('tea', 'Tea', 'Sylhet black, in the pot', 'Tea', 5)
+on conflict (id) do nothing;
+commit;
