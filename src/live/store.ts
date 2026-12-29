@@ -34,7 +34,7 @@ function merge() {
   if (!cloud && mine && taken.get(mine.table) !== mine) { const free = TABLES.findIndex((_, i) => !taken.has(i)); if (free < 0) { put({ note: 'Someone sat down first, and every table is taken.' }); return stop() } state = { ...state, mine: { ...mine, table: free }, note: `Someone sat down first, so you are now at the ${TABLES[free]}.` }; tellRoom(); taken.set(free, state.mine!) }
   // sample readers give up their seats so that one table is always open
   for (const s of known.get(sample) ?? []) if (!taken.has(s.table) && (taken.size < TABLES.length - 1 || s.id === state.watching)) taken.set(s.table, s)
-  if (state.mine?.guest && !state.mine.guest.sample && !real.some(q => q.id === state.mine!.guest!.id) && !room.has(state.mine.guest.id)) { state = { ...state, mine: { ...state.mine, guest: null } }; tellRoom() } // they left the page
+  if (state.mine?.guest && !state.mine.guest.sample && !real.some(q => q.id === state.mine!.guest!.id) && !room.has(state.mine.guest.id)) { if (cloud) void cloud.tell(state.mine.guest.id, { k: 'leave' }); state = { ...state, mine: { ...state.mine, guest: null } }; tellRoom() } // they left the page
   const m = state.mine; if (m) taken.set(m.table, { ...m, mine: true, viewers: room.viewersOf(m.id) })
   put({ sessions: [...taken.values()].sort((a, b) => a.table - b.table), full: taken.size >= TABLES.length })
 }
@@ -49,7 +49,7 @@ function boot() {
   if (booted) return; booted = true; if (!cloud) { void sample.open(on(sample)); void room.open(on(room)).then(ok => { put({ connected: ok }); if (state.me.name) room.introduce(state.me) }); return }
   cloud.extra({
     me: (me, p) => put({ me, privacy: p }), link: connected => put({ connected }), trouble: note => put({ note }),
-    seated: (s, moved) => { const m = state.mine; if (!m) return; if (!s) { state = { ...state, mine: null, note: 'Every table is taken right now. Try again when somebody leaves.' }; room.publish(null); return merge() } state = { ...state, mine: { ...m, id: s.id, table: s.table, guest: s.guest }, ...(moved && { note: `Someone sat down first, so you are now at the ${TABLES[s.table]}.` }) }; merge() },
+    seated: (s, moved, elsewhere) => { const m = state.mine; if (!m) return; if (!s) { state = { ...state, mine: null, note: elsewhere ? 'You are reading in another tab, so this chair is free again.' : 'Every table is taken right now. Try again when somebody leaves.' }; if (!elsewhere) room.publish(null); return merge() } state = { ...state, mine: { ...m, id: s.id, table: s.table, guest: s.guest }, ...(moved && { note: `Someone sat down first, so you are now at the ${TABLES[s.table]}.` }) }; merge() },
     restore: (l, all) => put({ talks: [...l.map(t => { const o = find(t.who.id); return { id: t.who.id, ...t, seat: t.seat ?? (all ? null : o?.seat ?? null), unread: state.talk === t.who.id ? 0 : t.unread } }), ...state.talks.filter(t => !l.some(q => q.who.id === t.id) && !(all && (t.state === 'open' || t.state === 'incoming')))] }),
     own: (to, m) => { const t = find(to); if (t && !t.msgs.some(q => q.id === m.id)) talkWith(t.who, add(t, { ...m, me: true })) },
     slips: (id, l) => { if (id === state.watching || id === state.mine?.id) put({ slips: [...l, ...state.slips.filter(s => !l.some(q => q.id === s.id || q.me && s.me && q.text === s.text))].slice(-30) }) },
@@ -69,8 +69,13 @@ export function sit(s: Seat) {
 export function change(p: Partial<Pick<Session, 'book' | 'turned' | 'paused' | 'chat' | 'live' | 'mode' | 'guest'>>) { if (!state.mine) return; state = { ...state, mine: { ...state.mine, ...p } }; tellRoom(); merge() }
 export function stop() { const g = state.mine?.guest; if (g) void tell(g.id, { k: 'leave' }); state = { ...state, mine: null, slips: [] }; tellRoom(); merge() }
 
+/** Out of the hall: the chair, the reading, whoever I was following and the open letter all end together. */
+export function depart() { if (state.watching || state.beside) { if (state.beside) leaveSeat(); else watch(null) } if (state.mine) stop(); if (state.talk) put({ talk: null }) }
+
 /* ---------- who I am, and what I let others see ---------- */
 export function introduce(p: Partial<Reader>) { const me = { ...state.me, ...p, name: (p.name ?? state.me.name) || 'A reader' }; keep(WHO, { name: me.name, avatar: me.avatar, bio: me.bio, rid: me.rid }); put({ me }); if (cloud) void saveCard({ name: p.name === undefined ? undefined : p.name, avatar: p.avatar, bio: p.bio }).then(() => room.introduce(me)).catch(() => put({ note: 'Your card could not be saved.' })); else room.introduce(me) }
+/** Another face, without a word about the name. */
+export function dress(avatar: number) { put({ me: { ...state.me, avatar } }); void saveCard({ avatar }).then(() => room.introduce(state.me)).catch(() => { }) }
 export function setPrivacy(p: Partial<Privacy>) { const privacy = { ...state.privacy, ...p }; if (cloud) void cloud.prefs(p).catch(() => put({ note: 'Your choice could not be saved. Check your connection.' })); else keep(PRIVACY, privacy); state = { ...state, privacy }; if (state.mine) state = { ...state, mine: { ...state.mine, ...terms() } }; tellRoom(); merge() }
 export const isBlocked = (r: Reader) => state.privacy.blocked.some(b => b.rid === (r.rid ?? r.id))
 export function block(r: Reader) { if (cloud) void cloud.block(r.id, true).catch(() => put({ note: 'The block could not be saved.' })); if (!isBlocked(r)) setPrivacy({ blocked: [...state.privacy.blocked, { rid: r.rid ?? r.id, name: r.name }] }); if (state.mine?.guest?.id === r.id) { void tell(r.id, { k: 'leave' }); change({ guest: null }) } if (state.beside === r.id) leaveSeat(); if (state.talks.some(t => t.id === r.id && t.state !== 'ended')) void tell(r.id, { k: 'end' }); put({ talks: state.talks.filter(t => t.id !== r.id), talk: state.talk === r.id ? null : state.talk }) }

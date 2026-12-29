@@ -80,7 +80,9 @@ export class HallStage {
   get moving() { return !!this.trip }
   /** What the others need to draw me: where my eyes are, and which way they look. */
   get stance() { return { floor: this.floor, x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw, inside: this.ready && this.indoors(this.view) } }
-  company(l: Visitor[]) { this.crowd?.set(l) }
+  /** Who stands in the hall (`l`), and everybody's coffee, also that of people in a chair. */
+  company(l: Visitor[], all: Visitor[] = l) { this.crowd?.set(l); this.cups = all }
+  private cups: Visitor[] = []
   onPeople: ((l: Tag[]) => void) | null = null
   get where(): Spot { return { floor: this.floor, x: this.pos.x, z: this.pos.z, yaw: this.yaw } }
 
@@ -97,10 +99,15 @@ export class HallStage {
     const d = Math.max(8.4, 4.1 / (Math.tan((tall ? 62 : 48) * Math.PI / 360) * a)); return tall ? { floor: 0, x: 0, y: 2, z: Math.min(d + 1, 14.5), yaw: 0, pitch: 0.03 } : { floor: 0, x: 0, y: 1.75, z: 13.6, yaw: 0, pitch: 0.075 }
   }
   static START = { floor: 0, x: 0, z: -2.6, yaw: 0, pitch: 0.1 }
+  /** Just arrived on somebody's toes: take a step to a free place, looking the same way. */
+  stepAside(yes: boolean) { if (!yes || !this.arrival || this.trip || this.view.at !== 'walk' || this.vel.lengthSq() > 0.01 || this.keys.size) return; const [x, z] = this.arrival(this.floor, this.pos.x, this.pos.z); if (Math.hypot(x - this.pos.x, z - this.pos.z) > 0.1) this.go({ at: 'walk' }, 'auto', { floor: this.floor, x, z, yaw: this.yaw, pitch: this.pitch }) }
+  /** Where I arrive: beside the others, not inside them. Asked again at every entrance. */
+  arrival: ((floor: number, x: number, z: number) => [number, number]) | null = null; private door: { floor: number; x: number; z: number; yaw: number; pitch: number } = HallStage.START
+  private beside<T extends { floor: number; x: number; z: number }>(p: T): T { if (!this.arrival) return p; const [x, z] = this.arrival(p.floor, p.x, p.z); return { ...p, x, z } }
   private indoors(v: View) { return v.at === 'walk' || v.at === 'shelf' || v.at === 'table' || v.at === 'cafe' }
   /** Be somewhere at once. */
   place(v: View, at?: { floor: number; x: number; z: number; yaw: number; pitch?: number }) {
-    this.steps = []; if (this.trip) { this.trip = null; this.cb.onTrip(null) } this.view = this.dest = v; if (v.at === 'walk') { const p = at ?? HallStage.START; this.floor = p.floor; const [x, z] = nearestStand(p.floor, p.x, p.z); this.pos.set(x, FY[p.floor] + EYE, z); this.yaw = this.yawTo = p.yaw; this.pitch = this.pitchTo = p.pitch ?? 0.03 } else { const p = this.pose(v); this.floor = p.floor; this.pos.set(p.x, p.y, p.z); this.yaw = this.yawTo = p.yaw; this.pitch = this.pitchTo = p.pitch }
+    this.steps = []; if (this.trip) { this.trip = null; this.cb.onTrip(null) } this.view = this.dest = v; if (v.at === 'walk') { const p = at ?? this.beside(HallStage.START); this.floor = p.floor; const [x, z] = nearestStand(p.floor, p.x, p.z); this.pos.set(x, FY[p.floor] + EYE, z); this.yaw = this.yawTo = p.yaw; this.pitch = this.pitchTo = p.pitch ?? 0.03 } else { const p = this.pose(v); this.floor = p.floor; this.pos.set(p.x, p.y, p.z); this.yaw = this.yawTo = p.yaw; this.pitch = this.pitchTo = p.pitch }
     this.vel.set(0, 0, 0); this.zoomTo = 1; if (this.indoors(v)) { this.openHall(); this.browse(v) } this.lens(); this.setHover(null); this.hall.grand.lifts.forEach(l => l.set(FY[this.floor], 0, this.floor)); this.lights(99); this.say()
   }
   /** Look somewhere else without leaving the café. */
@@ -111,7 +118,7 @@ export class HallStage {
   go(v: View, by: Way = 'auto', at?: { floor: number; x: number; z: number; yaw: number; pitch?: number }) {
     this.hideDesk() // nobody walks anywhere while sitting at the desk
     if (v.at === 'gate') return this.place(v)
-    if (v.at === 'entering' || v.at === 'exiting') { this.steps = []; this.view = this.dest = v; this.enterT = v.at === 'entering' ? 0 : 7.2; if (v.at === 'exiting') { this.leaveFrom = [this.pos.clone(), this.yaw, this.pitch]; } this.setHover(null); return }
+    if (v.at === 'entering' || v.at === 'exiting') { this.steps = []; this.view = this.dest = v; this.enterT = v.at === 'entering' ? 0 : 7.2; if (v.at === 'entering') this.door = this.beside(HallStage.START); if (v.at === 'exiting') { this.leaveFrom = [this.pos.clone(), this.yaw, this.pitch]; } this.setHover(null); return }
     const same = v.at === 'table' && this.view.at === 'table' && this.view.table === v.table
     if (!this.ready || !this.indoors(this.view) || this.calm || this.brisk) return this.place(v, at ?? (v.at === 'walk' ? { ...this.where, pitch: 0 } : undefined))
     const from = this.view; this.view = this.dest = v; this.browse(v); const p = at && v.at === 'walk' ? { ...at, y: FY[at.floor] + EYE, pitch: at.pitch ?? 0 } : this.pose(v); this.view = from; this.setHover(null); this.zoomTo = 1; this.vel.set(0, 0, 0); this.steps = []; this.st = 0
@@ -186,7 +193,7 @@ export class HallStage {
     if (this.atDesk) { this.par.lerp(this.mouse, 1 - Math.exp(-dt * 3)); this.desk!.update(dt, this.par.x, this.par.y); this.draw(); return }
     if (v.at === 'gate' || v.at === 'entering' || v.at === 'exiting') {
       const out = v.at === 'exiting', e = v.at === 'entering' ? (this.enterT += dt) : out ? (this.enterT = Math.max(0, this.enterT - dt * 1.7)) : 0; H.doors.forEach((d, i) => { d.rotation.y = (i ? 1 : -1) * -(smooth(0.35, 4.6, e) * 1.78) })
-      const g = this.pose({ at: 'gate' }), S = HallStage.START
+      const g = this.pose({ at: 'gate' }), S = this.door
       if (e || out) { const m = smooth(0.6, 7.2, e), F = out && this.leaveFrom ? this.leaveFrom : [V(S.x, EYE, S.z), S.yaw, S.pitch] as [THREE.Vector3, number, number]; this.pos.lerpVectors(V(g.x, g.y, g.z), F[0], m); this.pos.y += Math.sin(e * 5.2) * 0.012 * (1 - m); this.yaw = this.yawTo = near(0, F[1]) * m; const look = Math.sin(smooth(3.4, 7.2, e) * Math.PI) * (out ? 0 : 0.28); this.pitch = this.pitchTo = g.pitch + (F[2] - g.pitch) * m + look
         if (e > 4 && !out) H.grand.detail(0); if (out && e <= 0) { this.place({ at: 'gate' }); this.cb.onExited(); return } if (!out && e > 7.2) { this.view = this.dest = { at: 'walk' }; this.floor = 0; this.pitchTo = this.pitch; this.openHall(); this.cb.onEntered(); this.say() } }
     } else if (this.trip) this.travel(dt)
@@ -194,8 +201,8 @@ export class HallStage {
     else { const p = this.pose(v), k = 1 - Math.exp(-dt * 4); this.pos.lerp(V(p.x, p.y, p.z), k); this.yawTo = p.yaw; this.pitchTo = p.pitch }
     if (this.indoors(v)) { const r = 1 - Math.exp(-dt * (this.trip ? 3 : 9)); this.yaw += near(this.yaw, this.yawTo) * r; this.pitch += (this.pitchTo - this.pitch) * r }
     this.lens(dt); this.lights(dt); this.par.lerp(this.mouse, 1 - Math.exp(-dt * 3)); this.tables.update(this.time, dt, v.at === 'table' ? v.table : -1)
-    const amp = this.calm || this.trip ? 0 : v.at === 'walk' ? 0 : v.at === 'gate' ? 0.045 : 0.05, c = this.camera; c.position.copy(this.pos); c.rotation.set(this.pitch - this.par.y * amp * 0.6, this.yaw - this.par.x * amp, 0, 'YXZ'); c.updateMatrixWorld(); this.cafe?.update(dt, c, this.floor)
-    this.visitors?.update(dt, this.floor, this.pos); if (this.crowd) { this.crowd.update(dt, this.pos); this.onPeople?.(v.at === 'walk' && !this.trip ? this.crowd.tags(this.camera, this.w, this.h) : []) } if (v.at === 'walk') this.spots(); for (const l of H.grand.lifts) if (l.shut) { l.set(l.y, Math.max(0, l.open - dt * 0.9), this.floor); if (l.open <= 0) l.shut = false }
+    const amp = this.calm || this.trip ? 0 : v.at === 'walk' ? 0 : v.at === 'gate' ? 0.045 : 0.05, c = this.camera; c.position.copy(this.pos); c.rotation.set(this.pitch - this.par.y * amp * 0.6, this.yaw - this.par.x * amp, 0, 'YXZ'); c.updateMatrixWorld(); this.cafe?.update(dt, c, this.floor, v.at === 'table' ? v.table : -1, !!this.trip)
+    this.visitors?.update(dt, this.floor, this.pos); if (this.crowd) { this.crowd.update(dt, this.pos); this.cafe?.company(this.cups, this.crowd.hand); this.onPeople?.(v.at === 'walk' && !this.trip ? this.crowd.tags(this.camera, this.w, this.h) : []) } if (v.at === 'walk') this.spots(); for (const l of H.grand.lifts) if (l.shut) { l.set(l.y, Math.max(0, l.open - dt * 0.9), this.floor); if (l.open <= 0) l.shut = false }
     for (const b of H.grand.books) { const on = b.id === this.hoverBook ? 1 : b.id === this.found ? 0.8 : 0, p = b.mesh.userData.base as THREE.Vector3; if (!on && b.lift < 0.001 && !b.face.emissiveIntensity) continue; b.lift += (on - b.lift) * (1 - Math.exp(-dt * 10)); b.mesh.position.set(p.x, p.y + b.lift * 0.012, p.z + b.lift * 0.1); b.mesh.rotation.x = -0.12 + b.lift * 0.09; const glow = b.id === this.found ? 0.32 + 0.16 * Math.sin(this.time * 2.6) : on * 0.16; if (!b.face.emissiveMap) { b.face.emissive.set('#ffffff') } b.face.emissiveMap = b.face.map; b.face.emissiveIntensity = glow > 0.001 || b.lift > 0.01 ? b.face.emissiveIntensity + (glow - b.face.emissiveIntensity) * (1 - Math.exp(-dt * 8)) : 0 }
     H.grand.tick(dt, this.spine, this.standing);
     if ((this.tick += dt) > 0.12 && this.indoors(v)) { this.tick = 0; this.cb.onSpot(this.where); this.tables.relight(); if (v.at === 'walk' && !this.trip) this.around() } this.draw()
@@ -244,8 +251,9 @@ export class HallStage {
   private pick(x: number, y: number): { book?: string; spine?: number; stand?: number; poster?: string; bay?: [number, number]; table?: number; lift?: boolean; place?: string; stairs?: number; ground?: [number, number] } {
     if (this.trip || !this.hall) return {}; const G = this.hall.grand, rc = this.ray(x, y), o = rc.ray.origin, d = rc.ray.direction, v = this.view
     if (v.at === 'shelf') { const h = rc.intersectObjects(G.books.filter(b => b.floor === v.floor && b.bay === v.bay && b.id !== this.outBook).map(b => b.mesh.children[0]))[0]; if (h) return { book: h.object.userData.book }; const C = G.close(); if (!C || C.floor !== v.floor || C.bay !== v.bay) return {}; const q = rc.intersectObjects([C.faces.mesh, C.spines.mesh])[0]; return q ? q.object === C.faces.mesh ? { stand: q.instanceId } : { spine: q.instanceId } : {} }
-    if (v.at === 'cafe') { const c = this.cafe.cupAt(); if (c && rc.ray.distanceToPoint(c) < 0.11) return { place: 'cup' }; const h = rc.intersectObjects(this.cafe.hits.slice(1))[0]; return h && this.cafe.status.stage === 'carried' ? { place: h.object.userData.place } : {} }
+    if (v.at === 'cafe') { const c = this.cafe.cupAt(); if (c && rc.ray.distanceToPoint(c) < 0.11) return { place: 'cup' }; const h = rc.intersectObjects(this.cafe.hits.slice(1))[0]; return h && this.cafe.status.cup === 'holding' ? { place: h.object.userData.place } : {} }
     if (v.at !== 'walk') return {}
+    if (this.cafe.status.reach) { const c = this.cafe.cupAt(); if (c && rc.ray.distanceToPoint(c) < 0.12) return { place: 'cup' } }
     const h = rc.intersectObjects([...G.bayHits.filter(b => b.userData.floor === this.floor), ...(this.floor ? [] : [...G.hits, ...this.cafe.hits, ...this.tables.list.map(t => t.hit)]), ...G.lifts.flatMap(l => l.hits[this.floor])])[0], far = h?.distance ?? 60, y0 = FY[this.floor], tG = d.y < -0.02 ? (y0 - o.y) / d.y : 1e9
     const tS = d.z < -0.05 ? (ZS - 0.6 - o.z) / d.z : 1e9; if (tS < far) { const px = o.x + d.x * tS, py = o.y + d.y * tS - y0, a = Math.abs(px); if (this.floor < 3 && a < 2 && py > -0.1 && py < 2.4) return { stairs: 1 }; if (this.floor > 0 && a > 2.4 && a < 4.9 && py > -2.6 && py < 1) return { stairs: -1 } }
     if (h && far < tG + 0.4 && far < 26) { const u = h.object.userData; if (u.bay !== undefined) return { bay: [u.floor, u.bay] }; return { poster: u.poster, table: u.table, lift: u.lift !== undefined ? true : undefined, place: u.place } }

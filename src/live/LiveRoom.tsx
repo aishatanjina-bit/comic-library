@@ -8,6 +8,7 @@ import { change, clearNote, leaveSeat, live, openTalk, sit, stop, useLive, watch
 import { Bursts, Cameo, Live, Portrait, Reactions, Slips, Spread, Watching } from './bits'
 import { BookCard, Callers, Pair, PrivacyCard, Profile, ReaderPanel, SeatTags, TalkPanel } from './People'
 import { Cover } from '../library/Cover'
+import { called, whoIs } from '../backend/identity'
 import { closeMedia, openMedia, type MediaProblem } from './media'
 
 interface Props { hall: RefObject<HallStage | null>; screen: string; table: number; phase: string; ready: boolean; spots: RefObject<((s: TableSpot[]) => void) | null>; onTable(i: number): void; onHall(): void; onRead(b: Book, host: boolean): void; onCloseBook(): void; onRoom(top: number, side: number): void; onShelf(id: string): void }
@@ -30,7 +31,15 @@ export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, on
   useEffect(() => { const h = hall.current; if (h) h.hush = setup || picker || !!L.watching || !!card }, [setup, picker, card, L.watching, hall, ready])
   // follow the reader if they change seats; notice when they close the book
   useEffect(() => { if (L.watching && !watched) { setEnded(last.current?.reader.name ?? 'The reader'); watch(null); hall.current?.go({ at: 'table', table, join: false }) } else if (watched && watched.table !== table) onTable(watched.table) }, [L.watching, watched, table, hall, onTable])
-  useEffect(() => { if (mine && screen === 'table' && !reading && L.note && mine.table !== table) onTable(mine.table) }, [mine, L.note])
+  /* One place at a time: the chair is mine only while I am at it. If the library moved me to a free table I follow; if I go anywhere
+     else, on foot, by the arrows or through the menu, I have got up, and the chair is free at that moment. Looking about is not leaving. */
+  const chair = useRef(mine?.table), end = useCallback(() => { stop(); setTrouble(null); setNotes(false) }, [])
+  useEffect(() => {
+    if (!mine) { chair.current = undefined; return } if (screen === 'table' && reading) return; const was = chair.current; chair.current = mine.table
+    if (was !== undefined && was !== mine.table && screen === 'table') { if (table !== mine.table) onTable(mine.table) } else if (screen !== 'table' || table !== mine.table) end()
+  }, [mine?.table, !!mine, table, screen, reading, onTable, end])
+  useEffect(() => { if (!mine) { setStream(null); setPicker(false) } }, [!mine])
+  useEffect(() => { if (L.watching && screen !== 'table') { if (live().beside) leaveSeat(); else watch(null) } }, [L.watching, screen])
   useEffect(() => () => closeMedia(stream), [stream])
   useEffect(() => { if (screen !== 'table') { setSetup(false); setEnded('') } }, [screen])
   useEffect(() => { if (notes) setSeen(L.slips.length) }, [notes, L.slips.length])
@@ -41,9 +50,8 @@ export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, on
   const start = async (p: Plan) => {
     setTrouble(null)
     if (p.mode === 'video') { save(visit, SEAT, { table, at: Date.now(), plan: p }); const m = await openMedia(true, false); save(visit, SEAT, null); if (m.stream) { setStream(m.stream); setCam(true); setMic(false) } else setTrouble(m.problem ?? 'unavailable') }
-    sit({ table, reader: { id: 'me', name: p.name || 'A reader', avatar: p.avatar }, book: p.book, turned: 0, live: p.live, paused: false, mode: p.mode, chat: p.chat && p.live }); setSetup(false); setNotes(false); setSeen(0); setTimeout(() => onRead(bookOf(p.book), true), 1500)
+    sit({ table, reader: { id: 'me', name: p.name || (whoIs().uid ? called(whoIs().uid) : 'A reader'), avatar: p.avatar }, book: p.book, turned: 0, live: p.live, paused: false, mode: p.mode, chat: p.chat && p.live }); setSetup(false); setNotes(false); setSeen(0); setTimeout(() => { if (live().mine) onRead(bookOf(live().mine!.book || p.book), true) }, 1500)
   }
-  const end = () => { stop(); closeMedia(stream); setStream(null); setTrouble(null); setNotes(false); if (reading) onCloseBook() }
   const toggleMic = async () => { if (!stream) return; if (mic) { stream.getAudioTracks().forEach(t => { t.stop(); stream.removeTrack(t) }); setMic(false); return } const m = await openMedia(false, true); if (m.stream) { m.stream.getAudioTracks().forEach(t => stream.addTrack(t)); setMic(true) } else setTrouble(m.problem ?? 'unavailable') }
   const toggleCam = () => { if (!stream) return; stream.getVideoTracks().forEach(t => { t.enabled = !cam }); setCam(!cam) }
   const talk = L.talks.find(t => t.id === L.talk) ?? null, unread = L.talks.reduce((a, t) => a + t.unread, 0), closeCard = useCallback(() => setCard(null), [])
@@ -62,7 +70,7 @@ export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, on
             {!at ? <><h2 className="t-dept m-0 font-display font-semibold text-[#f3ead8]">{TABLES[table]}</h2><p className="t-body mx-auto mt-1 mb-3 max-w-[46ch]">{mine ? `This chair is free. You are sitting at the ${TABLES[mine.table]}.` : 'The chair is free and the lamp is ready. Sit down with a comic, quietly or with company.'}</p>{!mine && <button className="plaque t-ui" onClick={() => { clearNote(); setEnded(''); setSetup(true) }}>Sit and read</button>}<button className="link t-ui font-semibold" onClick={() => setCard('privacy')}>Privacy and availability</button></>
               : at.mine ? <><h2 className="t-dept m-0 font-display font-semibold text-[#f3ead8]">Your seat, {TABLES[table]}</h2><p lang={bookOf(at.book).lang} className="t-body mt-1 mb-3">{bookOf(at.book).title}</p><button className="plaque t-ui" onClick={() => onRead(bookOf(at.book), true)}>Open my book</button></>
                 : <ReaderPanel s={at} onFollow={() => join(at)} onBook={() => setCard({ book: at.book })} onProfile={() => setCard({ profile: at.reader })} />}
-            <div><button className="link t-ui text-[#cdc4b4]" onClick={onHall}>Step back</button></div>
+            <div><button className="link t-ui text-[#cdc4b4]" onClick={onHall}>{at?.mine ? 'Get up' : 'Step back'}</button></div>
           </div>
           <button className="link pointer-events-auto" aria-label="Next table" onClick={() => onTable(table + 1)}><Chevron right /></button>
         </div>
@@ -81,7 +89,7 @@ export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, on
         <button className="link" onClick={() => setPicker(true)}>Change Comic</button>
         {mine.live && <button className="link" aria-expanded={notes} onClick={() => setNotes(!notes)}>Notes{fresh && !notes ? ` (${fresh})` : ''}</button>}
         <button className="link" onClick={() => setCard('privacy')}>{STATUS[L.privacy.hidden ? 'away' : L.privacy.status]}{L.privacy.hidden ? ', hidden' : ''}</button>
-        <button className="link host-end" onClick={end}>End Reading</button>
+        <button className="link host-end" onClick={() => { end(); if (reading) onCloseBook() }}>End Reading</button>
       </div>{mine.guest && <Pair s={mine} />}
       {notes && mine.live && <div className="host-notes"><button className="link t-ui" aria-pressed={mine.chat} onClick={() => change({ chat: !mine.chat })}>{mine.chat ? 'Stop visitors passing notes' : 'Let visitors pass notes'}</button><Slips open={mine.chat} from={myName} /></div>}
       {mine.mode === 'video' && <div className="host-cam"><Cameo stream={stream} camera={cam} avatar={mine.reader.avatar} caption={trouble ? PROBLEM[trouble] : 'Only you can see this. Visitors see your character.'} />{stream && <div className="flex justify-center"><button className="link t-ui" aria-pressed={cam} onClick={toggleCam}>{cam ? 'Camera off' : 'Camera on'}</button><button className="link t-ui" aria-pressed={mic} onClick={() => void toggleMic()}>{mic ? 'Mic off' : 'Mic on'}</button></div>}</div>}

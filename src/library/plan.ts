@@ -1,6 +1,8 @@
 /* The building in numbers. Metres; the front doors are at z = 0 and the hall runs towards -z.
    Everything that needs to know where something is (geometry, walking, map, lifts) reads it here. */
 import { BLOCKS } from '../cafe/plan'
+import { BOARD, DESK, GRAND_TABLES, LOUNGE } from './lounge'
+export { BOARD, DESK, GRAND_TABLES, LOUNGE }
 export const FY: number[] = [0, 5.8, 10.8, 15.8], TOP = 20.6
 export const AX = 7, WALL = 12.2, FRONT = -0.8, Z0 = -3.2, BW = 4.6, ZB = Z0 - BW * 8 /* -40 */, ZS = -42.6, ZL = -47.6, ZE = -50.6
 export const COL = 7.28, LIFT_X = 9.6, EYE = 1.68
@@ -11,10 +13,6 @@ export function bayAt(floor: number, bay: number): { x: number; y: number; z: nu
   const y = FY[floor]; if (bay >= 16) return { x: (bay - 17.5) * FRONT_W, y, z: FRONT, nx: 0, nz: -1, w: FRONT_W }
   const s = bay < 8 ? -1 : 1; return { x: s * WALL, y, z: bayZ(bay), nx: -s, nz: 0, w: BW }
 }
-/** Six tables of the Live Reading Lounge: x, z, turn. */
-export const LOUNGE: [number, number, number][] = [[-4.1, -25.4, 0.32], [4.1, -25.4, -0.32], [-4.1, -30.4, 0.32], [4.1, -30.4, -0.32], [-4.1, -35.4, 0.32], [4.1, -35.4, -0.32]]
-export const GRAND_TABLES: [number, number][] = [[-3.9, -13.4], [3.9, -13.4], [-3.9, -19.2], [3.9, -19.2]]
-export const DESK = { x: -4.2, z: -7.4 }, BOARD = { x: 4.4, z: -7.4 }
 export interface Place { id: string; name: string; floor: number; x: number; z: number }
 /** Places on the Ground Floor that are not departments. */
 export const PLACES: Place[] = [

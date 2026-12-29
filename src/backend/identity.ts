@@ -7,6 +7,10 @@ const none: Me = { status: online ? 'loading' : 'failed', uid: '', guest: true, 
 let me = none; const subs = new Set<() => void>(), watchers = new Set<(m: Me) => void>()
 const put = (p: Partial<Me>) => { me = { ...me, ...p }; subs.forEach(f => f()) }
 export const whoIs = () => me
+/** A number that belongs to one id and never changes. */
+export const hashOf = (id: string) => { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); return h >>> 0 }
+/** What to call somebody. People who gave no name are told apart by a number of their own. */
+export const called = (id: string, name?: string | null) => name && name !== 'A reader' ? name : id ? `Guest ${100 + hashOf(id) % 900}` : 'A reader'
 export const useMe = () => useSyncExternalStore(f => { subs.add(f); void arrive(); return () => { subs.delete(f) } }, () => me)
 /** Told once now, and again whenever a different person signs in. */
 export function onIdentity(f: (m: Me) => void) { watchers.add(f); void arrive().then(() => { if (me.uid) f(me) }); return () => { watchers.delete(f) } }

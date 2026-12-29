@@ -1,3 +1,4 @@
+import { DESK, GRAND_TABLES, LOUNGE } from '../library/lounge'
 /* The coffee corner in numbers: two bays at the back of the Ground Floor, against the right-hand wall.
    `bar` is a frame whose x runs along the counter (towards the front doors) and whose z is the distance from the wall. */
 export const WALLX = 12.2, NEAR = -31.0, FAR = -39.9, BAR_Z = -37.65
@@ -32,3 +33,16 @@ export const SHEET = 2048, PRINT = {
   tag6: [1000, 1160, 240, 130], tag0: [1520, 1320, 240, 130], tag1: [1780, 1320, 240, 130], tag2: [1520, 1470, 240, 130], tag3: [1780, 1470, 240, 130], tag4: [1520, 1620, 240, 130], tag5: [1780, 1620, 240, 130], spinesA: [0, 1500, 420, 260], spinesB: [0, 1780, 420, 260], artA: [1520, 1770, 200, 270], artB: [1740, 1770, 200, 270],
 } as const
 export type Print = keyof typeof PRINT
+/* ---------- where a cup can be put down ---------- */
+interface Top { name: string; x: number; z: number; y: number; r?: number; w?: number; d?: number }
+const TOPS: Top[] = [
+  ...TABLES.map(t => ({ name: 'the table', x: t.x, z: t.z, y: 0.752, r: 0.31 })), { name: 'the low table', x: LOW.x, z: LOW.z, y: 0.43, r: 0.36 }, { name: 'the counter', x: PICKUP[0], z: PICKUP[2], y: PICKUP[1], w: 0.02, d: 0.5 },
+  ...LOUNGE.map(([x, z]) => ({ name: 'the reading table', x, z, y: 0.757, r: 0.45 })), ...GRAND_TABLES.map(([x, z]) => ({ name: 'the long table', x, z, y: 0.7695, w: 1.42, d: 4.3 })), { name: 'the reception desk', x: DESK.x, z: DESK.z, y: 1.031, w: 3.1, d: 1.56 },
+]
+export interface Rest { name: string; at: [number, number, number]; far: number }
+/** The nearest spot on a table top within arm's reach of somebody standing at x, z. */
+export function restNear(x: number, z: number, reach = 1.6): Rest | null {
+  let best: Rest | null = null
+  for (const t of TOPS) { let px: number, pz: number; if (t.r) { const d = Math.hypot(x - t.x, z - t.z) || 1, k = Math.min(1, (t.r - 0.12) / d); px = t.x + (x - t.x) * k; pz = t.z + (z - t.z) * k } else { const a = Math.max(0, t.w! / 2 - 0.16), b = Math.max(0, t.d! / 2 - 0.16); px = Math.max(t.x - a, Math.min(t.x + a, x)); pz = Math.max(t.z - b, Math.min(t.z + b, z)) } const far = Math.hypot(x - px, z - pz); if (far < reach && (!best || far < best.far)) best = { name: t.name, at: [px, t.y, pz], far } }
+  return best
+}
