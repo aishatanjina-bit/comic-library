@@ -12,7 +12,7 @@ import { SupabaseTransport } from './supabase'
 export interface Burst { id: number; r: Reaction; x: number }
 export interface Msg { id: string; text: string; me: boolean; r?: Reaction | null; mineR?: Reaction | null }
 /** A private conversation. Nothing starts until somebody asks and the other says yes. */
-export interface Talk { id: string; who: Reader; state: 'asked' | 'incoming' | 'open' | 'declined' | 'ended'; seat: 'asked' | 'incoming' | null; msgs: Msg[]; unread: number }
+export interface Talk { id: string; /** Which conversation with this person. The next one starts empty, under another id. */ cid?: string; who: Reader; state: 'asked' | 'incoming' | 'open' | 'declined' | 'ended'; seat: 'asked' | 'incoming' | null; msgs: Msg[]; unread: number }
 export interface Privacy { status: Status; hush: boolean; hidden: boolean; asks: boolean; seats: boolean; blocked: { rid: string; name: string }[] }
 export interface LiveState { talks: Talk[]; talk: string | null; beside: string | null; privacy: Privacy; me: Reader; sessions: Session[]; mine: Session | null; watching: string | null; slips: Slip[]; bursts: Burst[]; connected: boolean; note: string; full: boolean }
 const read = <T,>(k: string): Partial<T> => { try { return JSON.parse(localStorage.getItem(k) ?? '{}') as Partial<T> ?? {} } catch { return {} } }, keep = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* private mode */ } }
@@ -51,7 +51,8 @@ function boot() {
     me: (me, p) => put({ me, privacy: p }), link: connected => put({ connected }), trouble: note => put({ note }),
     seated: (s, moved, elsewhere) => { const m = state.mine; if (!m) return; if (!s) { state = { ...state, mine: null, note: elsewhere ? 'You are reading in another tab, so this chair is free again.' : 'Every table is taken right now. Try again when somebody leaves.' }; if (!elsewhere) room.publish(null); return merge() } state = { ...state, mine: { ...m, id: s.id, table: s.table, guest: s.guest }, ...(moved && { note: `Someone sat down first, so you are now at the ${TABLES[s.table]}.` }) }; merge() },
     restore: (l, all) => put({ talks: [...l.map(t => { const o = find(t.who.id); return { id: t.who.id, ...t, seat: t.seat ?? (all ? null : o?.seat ?? null), unread: state.talk === t.who.id ? 0 : t.unread } }), ...state.talks.filter(t => !l.some(q => q.who.id === t.id) && !(all && (t.state === 'open' || t.state === 'incoming')))] }),
-    own: (to, m) => { const t = find(to); if (t && !t.msgs.some(q => q.id === m.id)) talkWith(t.who, add(t, { ...m, me: true })) },
+    thread: (to, cid) => { const t = find(to); if (t && !t.cid) talkWith(t.who, { cid }) },
+    own: (to, cid, m) => { const t = find(to); if (t && (!t.cid || t.cid === cid) && !t.msgs.some(q => q.id === m.id)) talkWith(t.who, { cid, ...add(t, { ...m, me: true }) }) },
     slips: (id, l) => { if (id === state.watching || id === state.mine?.id) put({ slips: [...l, ...state.slips.filter(s => !l.some(q => q.id === s.id || q.me && s.me && q.text === s.text))].slice(-30) }) },
   }); onIdentity(() => { state = { ...state, mine: null, watching: null, beside: null, talks: [], talk: null, slips: [] }; merge() }); void cloud.open(on(cloud))
 }
@@ -84,11 +85,14 @@ export const unblock = (rid: string) => { if (cloud) void cloud.block(rid, false
 /* ---------- private conversations and the free chair ---------- */
 const tell = (id: string, p: Packet) => (id.startsWith('sample-') ? sample : room).tell(id, p), find = (id: string) => state.talks.find(t => t.id === id)
 function talkWith(who: Reader, p: Partial<Talk>) { const o = find(who.id), t: Talk = { id: who.id, state: 'asked', seat: null, msgs: [], unread: 0, ...o, who, ...p }; put({ talks: [t, ...state.talks.filter(q => q.id !== who.id)] }) }
+const drop = (id: string) => put({ talks: state.talks.filter(t => t.id !== id) })
 const add = (t: Talk, m: Msg, unread = 0): Partial<Talk> => ({ msgs: [...t.msgs, m].slice(-80), unread: state.talk === t.id ? 0 : t.unread + unread })
 function hear(_t: LiveTransport, from: Reader, p: Packet) {
   if (isBlocked(from)) return // they are not told
-  const t = find(from.id), P = state.privacy, blank: Talk = { id: from.id, who: from, state: 'asked', seat: null, msgs: [], unread: 0 }
-  if (p.k === 'ask') { if (!P.asks || P.status === 'away') return void tell(from.id, { k: 'no' }); const b = t ?? blank; if (t?.state === 'asked') { talkWith(from, { state: 'open', ...add(b, { id: p.id ?? 'a' + ++n, text: p.text, me: false }, 1) }); return void tell(from.id, { k: 'yes' }) } return talkWith(from, { state: t?.state === 'open' ? 'open' : 'incoming', ...add(b, { id: p.id ?? 'a' + ++n, text: p.text, me: false }, 1) }) }
+  let t = find(from.id); const P = state.privacy, blank: Talk = { id: from.id, who: from, state: 'asked', seat: null, msgs: [], unread: 0 }
+  // news of one conversation never touches another with the same person
+  if (t && p.c && t.cid && t.cid !== p.c) { if (p.k !== 'ask') return; t = undefined; drop(from.id) }
+  if (p.k === 'ask') { if (!P.asks || P.status === 'away') return void tell(from.id, { k: 'no' }); const b = t ?? blank; if (t?.state === 'asked') { talkWith(from, { state: 'open', cid: p.c, ...add(b, { id: p.id ?? 'a' + ++n, text: p.text, me: false }, 1) }); return void tell(from.id, { k: 'yes' }) } return talkWith(from, { state: t?.state === 'open' ? 'open' : 'incoming', cid: p.c, ...add(t && (t.state === 'open' || t.state === 'incoming') ? b : { ...blank, seat: b.seat }, { id: p.id ?? 'a' + ++n, text: p.text, me: false }, 1) }) }
   if (p.k === 'sit') { const m = state.mine; if (!m || m.guest || !P.seats || P.status === 'away' || P.hidden) return void tell(from.id, { k: 'seat-no' }); return talkWith(from, { state: t?.state ?? 'ended', seat: 'incoming', unread: (t?.unread ?? 0) + 1 }) }
   if (!t) return
   if (p.k === 'yes' && t.state === 'asked') talkWith(from, { state: 'open' })
@@ -100,9 +104,9 @@ function hear(_t: LiveTransport, from: Reader, p: Packet) {
   if (p.k === 'leave') { if (state.mine?.guest?.id === from.id) change({ guest: null }); if (state.beside === from.id) leaveSeat(false) }
   if (p.k === 'end') talkWith(from, { state: 'ended', seat: null })
 }
-export async function sayHello(who: Reader, text: string) { const m = text.trim().slice(0, 140); if (!m) return; const o = find(who.id), id = crypto.randomUUID(); talkWith(who, { state: o?.state === 'open' ? 'open' : 'asked', msgs: [...(o?.msgs ?? []), { id, text: m, me: true }] }); put({ talk: who.id }); if (!await tell(who.id, { k: 'ask', text: m, id })) { talkWith(who, { state: 'ended' }); put({ note: 'Your message could not be delivered.' }) } }
+export async function sayHello(who: Reader, text: string) { const m = text.trim().slice(0, 140); if (!m) return; const o = find(who.id), id = crypto.randomUUID(), going = o?.state === 'open' || o?.state === 'asked' || o?.state === 'incoming'; talkWith(who, { state: o?.state === 'open' ? 'open' : 'asked', cid: going ? o.cid : undefined, unread: 0, msgs: [...(going ? o.msgs : []), { id, text: m, me: true }] }); put({ talk: who.id }); if (!await tell(who.id, { k: 'ask', text: m, id })) { talkWith(who, { state: 'ended' }); put({ note: 'Your message could not be delivered.' }) } }
 export function answer(id: string, yes: boolean) { const t = find(id); if (!t) return; void tell(id, { k: yes ? 'yes' : 'no' }); if (yes) { talkWith(t.who, { state: 'open', unread: 0 }); put({ talk: id }) } else put({ talks: state.talks.filter(q => q.id !== id), talk: state.talk === id ? null : state.talk }) }
-export async function write(id: string, text: string) { const t = find(id), m = text.trim().slice(0, 280); if (!t || t.state !== 'open' || !m) return; const q = { id: crypto.randomUUID(), text: m, me: true }; talkWith(t.who, add(t, q)); if (!await tell(id, { k: 'msg', id: q.id, text: m })) { if (cloud) { const w = find(id); if (w) talkWith(w.who, { msgs: w.msgs.filter(x => x.id !== q.id) }); return put({ note: 'That message was not sent. Try again in a moment.' }) } talkWith(t.who, { state: 'ended' }); put({ note: `${t.who.name} has left the library.` }) } }
+export async function write(id: string, text: string) { const t = find(id), m = text.trim().slice(0, 280); if (!t || t.state !== 'open' || !m) return; const q = { id: crypto.randomUUID(), text: m, me: true }; talkWith(t.who, add(t, q)); if (!await tell(id, { k: 'msg', id: q.id, text: m, c: t.cid })) { if (cloud) { const w = find(id); if (w) talkWith(w.who, { msgs: w.msgs.filter(x => x.id !== q.id) }); return put({ note: 'That message was not sent. Try again in a moment.' }) } talkWith(t.who, { state: 'ended' }); put({ note: `${t.who.name} has left the library.` }) } }
 export function reactTo(id: string, msg: string, r: Reaction) { const t = find(id), m = t?.msgs.find(q => q.id === msg); if (!t || !m || m.me) return; const v = m.mineR === r ? null : r; talkWith(t.who, { msgs: t.msgs.map(q => q.id === msg ? { ...q, mineR: v } : q) }); void tell(id, { k: 'react', id: msg, r: v }) }
 export function openTalk(id: string | null) { if (id) cloud?.seen(id); put({ talk: id, talks: state.talks.map(t => t.id === id ? { ...t, unread: 0 } : t) }) }
 export function endTalk(id: string) { const t = find(id); if (t && t.state !== 'ended' && t.state !== 'declined') void tell(id, { k: 'end' }); put({ talks: state.talks.filter(q => q.id !== id), talk: state.talk === id ? null : state.talk }) }

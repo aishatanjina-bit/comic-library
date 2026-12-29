@@ -21,6 +21,8 @@ class Library {
   synced = false
   /** Sittings that my other tabs or devices say they are in. */
   elsewhere = new Set<string>()
+  /** How many other tabs or devices of mine are in the building. */
+  twins = 0
   private ch: RealtimeChannel | null = null; private want = { inside: false, area: '', watch: '', seat: '', cup: NOCUP, hidden: false }; private here: Spot = { floor: 0, x: 0, y: 1.68, z: 0, yaw: 0 }; private sent: Spot | null = null; private tracked = ''; private asleep = false; private touched = Date.now(); private left = 0
   private subs = new Set<() => void>(); private ears = new Set<(to: string, kind: string, from: string) => void>(); private last = new Map<string, number>(); private timer = 0; private again = 0; private started = false
   start() {
@@ -53,7 +55,7 @@ class Library {
   /** One person may have several tabs open, and a dropped connection can leave an old entry behind for a while.
       The newest entry of each tab counts, and of those the one that sits, else the one used last. So nobody is in two places. */
   private sync(all: Record<string, Meta[]>) {
-    const me = whoIs().uid, seen = new Set<string>(); this.synced = true; this.elsewhere.clear(); for (const [id, all_] of Object.entries(all)) { const tabs = new Map<string, Meta>(); for (const q of all_) { const k = String(q.tab), o = tabs.get(k); if (!o || (q.at ?? 0) >= (o.at ?? 0)) tabs.set(k, q) } if (id === me) { for (const [k, q] of tabs) if (k !== TAB && q.seat) this.elsewhere.add(String(q.seat)); continue } const m = [...tabs.values()].sort((a, b) => +!!b.seat - +!!a.seat || +!!b.inside - +!!a.inside || (b.at ?? 0) - (a.at ?? 0))[0]; if (!m) continue; const w = this.heard.get(id), v = Number(m.at) || 0; if (!w || w.at !== v) this.heard.set(id, { at: v, t: Date.now() }); else if (Date.now() - w.t > this.hush()) continue; seen.add(id); const o = this.people.get(id), fresh = !o || o.tab !== m.tab
+    const me = whoIs().uid, seen = new Set<string>(); this.synced = true; this.elsewhere.clear(); this.twins = 0; for (const [id, all_] of Object.entries(all)) { const tabs = new Map<string, Meta>(); for (const q of all_) { const k = String(q.tab), o = tabs.get(k); if (!o || (q.at ?? 0) >= (o.at ?? 0)) tabs.set(k, q) } if (id === me) { for (const [k, q] of tabs) { if (k !== TAB && q.inside) this.twins++; if (k !== TAB && q.seat) this.elsewhere.add(String(q.seat)) } continue } const m = [...tabs.values()].sort((a, b) => +!!b.seat - +!!a.seat || +!!b.inside - +!!a.inside || (b.at ?? 0) - (a.at ?? 0))[0]; if (!m) continue; const w = this.heard.get(id), v = Number(m.at) || 0; if (!w || w.at !== v) this.heard.set(id, { at: v, t: Date.now() }); else if (Date.now() - w.t > this.hush()) continue; seen.add(id); const o = this.people.get(id), fresh = !o || o.tab !== m.tab
       this.people.set(id, { ...(fresh || (m.at ?? 0) > o.at ? from(m.p) : { floor: o.floor, x: o.x, y: o.y, z: o.z, yaw: o.yaw }), id, tab: str(m.tab, 8), name: called(id, str(m.name, 24)), avatar: Math.round(num(m.avatar, 0, 5)), area: str(m.area, 60), inside: m.inside === true, watch: str(m.watch, 40), seat: typeof m.seat === 'string' ? str(m.seat, 40) : undefined, cup: cupFrom(m.p), at: Math.max(o && !fresh ? o.at : 0, Number(m.at) || 0) }); if (!o) setTimeout(() => this.step(true), 200 + Math.random() * 900) }
     for (const id of this.people.keys()) if (!seen.has(id)) this.people.delete(id); this.say()
   }
