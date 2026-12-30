@@ -6,6 +6,7 @@ import { GRAND_TABLES } from '../library/lounge'
 import { library, type Visitor } from '../backend/presence'
 import type { CupNote } from '../backend/presence'
 import type { HallStage } from '../three/HallStage'
+import { FOODS } from '../cafe/pastry'
 import { DRINKS } from '../cafe/prints'
 import { Profile } from './People'
 import { dress, fetchReader, readerOf, useLive } from './store'
@@ -13,7 +14,8 @@ import type { Reader } from './types'
 import { useGroups } from '../group/store'
 import { useSolo } from '../solo/store'
 /* The real people around you: puts them in the hall, and their names over their heads. */
-const coffee = (c: CupNote) => { const d = DRINKS[c.drink - 1]?.name.toLowerCase(), a = /^[aeiou]/.test(d ?? '') ? 'an' : 'a'; return !d ? '' : c.state === 'brew' ? `Ordered ${a} ${d}` : c.state === 'ready' ? `Collecting ${a} ${d}` : c.state === 'hold' ? `Has ${a} ${d}` : '' }
+const thing = (n: number) => { const t = [...DRINKS, ...FOODS][n - 1]?.name; return !t ? '' : t.toLowerCase().replace(/^(?=[aeiou])/, 'an ').replace(/^(?!an )/, 'a ') }
+const coffee = (c: CupNote) => c.state === 'brew' && thing(c.drink) ? `Ordered ${thing(c.drink)}` : c.state === 'ready' && thing(c.drink) ? `Collecting ${thing(c.drink)}` : c.cup || c.food ? `Has ${[c.cup && thing(c.cup), c.food && thing(DRINKS.length + c.food)].filter(Boolean).join(' and ')}` : ''
 export function Company({ hall, ready, screen, area, cup }: { hall: RefObject<HallStage | null>; ready: boolean; screen: string; area: string; cup: CupNote | null }) {
   const L = useLive(), circles = useGroups().groups, quiet = useSolo().seats, [people, setPeople] = useState<Visitor[]>([]), [who, setWho] = useState<Reader | null>(null), [twin, setTwin] = useState(false), el = useRef(new Map<string, HTMLButtonElement>()), seated = useRef(new Set<string>()), shut = useCallback(() => setWho(null), [])
   seated.current = new Set(L.sessions.flatMap(s => [s.reader.id, s.guest?.id ?? '']).concat(circles.flatMap(g => g?.members.map(m => m.id) ?? [])).concat(quiet.map(s => s?.id ?? '')))

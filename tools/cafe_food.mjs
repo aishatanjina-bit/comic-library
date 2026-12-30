@@ -1,0 +1,15 @@
+/* Which triangles of the packed café belong to which thing to eat in the glass case, so that one can be taken out and the rest stay.
+   node tools/cafe_food.mjs -> src/cafe/pieces.json. Runs cafe_build.ts (the same numbers each time) and notes who drew what. Run again after cafe_build.ts has changed. */
+import { readFileSync, writeFileSync, rmSync } from 'fs'
+import { build } from 'rolldown'
+const KIND = { croissant: 'croissant', painChoc: 'pain', muffin: 'muffin', cookie: 'cookie', cinnamon: 'bun', sandwich: 'baguette' }
+let s = readFileSync('tools/cafe_build.ts', 'utf8'); const r = (a, b) => { if (!s.includes(a)) throw new Error('not found: ' + a); s = s.replace(a, b) }
+r("import * as T from './cafe_things'", `import * as T0 from './cafe_things'\nconst owner = new Map<object, any>(), KIND: any = ${JSON.stringify(KIND)}, T: any = { ...T0 }; for (const f of Object.keys(KIND)) T[f] = (k: any, m: any, ...a: any[]) => { const n = k.l.length; (T0 as any)[f](k, m, ...a); const w = k.s[k.s.length - 1].clone().multiply(m), o = { kind: KIND[f], at: w, extra: a, runs: {} as any }; for (const p of k.l.slice(n)) owner.set(p, o) }`)
+r("k.tube('steel', [[X + 0.5, y + CH + 0.022", "const tn = k.l.length; k.tube('steel', [[X + 0.5, y + CH + 0.022"); r("z0 - 0.045, { ry: -0.2 });", "z0 - 0.045, { ry: -0.2 }); { const o = { kind: 'tongs', at: new THREE.Matrix4(), extra: [], runs: {} as any }; for (const p of k.l.slice(tn)) owner.set(p, o) }")
+r("if (p.mat === mat) { const P", "if (p.mat === mat) { const own = owner.get(p), i0 = tris.length - is; if (own) (own.runs[mat] ??= []).push(i0); const P"); r(": 0) } }\n  meta.push", ": 0) } if (own) own.runs[mat].push(tris.length - is) }\n  meta.push")
+s = s.replace(/writeFileSync\('\/tmp\/cafe\.bin'[\s\S]*$/, '') + `
+const all = [...new Set(owner.values())].map((o: any) => { const p = new THREE.Vector3().setFromMatrixPosition(o.at), x = new THREE.Vector3().setFromMatrixColumn(o.at, 0); return { kind: o.kind, x: +p.x.toFixed(4), y: +p.y.toFixed(4), z: +p.z.toFixed(4), yaw: +Math.atan2(-x.z, x.x).toFixed(3), dark: o.extra[1] === 'choc' || undefined, runs: Object.fromEntries(Object.entries(o.runs).map(([m, l]: any) => { const q: number[] = []; for (let i = 0; i < l.length; i += 2) if (q.length && q[q.length - 1] === l[i]) q[q.length - 1] = l[i + 1]; else q.push(l[i], l[i + 1]); return [m, q] })) } })
+writeFileSync('/tmp/pieces.json', JSON.stringify({ all, count: Object.fromEntries(meta.map(m => [m.mat, m.count])) }))`
+writeFileSync('tools/.food.ts', s); await build({ input: 'tools/.food.ts', platform: 'node', output: { file: '/tmp/food_build.mjs', format: 'esm' }, logLevel: 'silent' }); rmSync('tools/.food.ts'); await import('/tmp/food_build.mjs')
+const { all, count } = JSON.parse(readFileSync('/tmp/pieces.json', 'utf8')); const l = all.filter(p => p.kind === 'tongs' || p.y > 1) // not the croissant on the round table
+writeFileSync('src/cafe/pieces.json', '{"count":' + JSON.stringify(count) + ',"pieces":[\n' + l.map(p => JSON.stringify(p)).join(',\n') + ']}\n'); console.log(l.length, l.reduce((o, p) => (o[p.kind] = (o[p.kind] ?? 0) + 1, o), {}), count)

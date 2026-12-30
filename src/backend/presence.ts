@@ -5,13 +5,13 @@ import { called, hashOf, onIdentity, whoIs, type Me } from './identity'
 /* Everybody in the building, right now. Who is here travels as Realtime Presence, and every step as a broadcast.
    Neither is written to the database. A closed tab or a lost connection takes a visitor out of the list by itself. */
 export interface Spot { floor: number; x: number; y: number; z: number; yaw: number }
-/** The coffee somebody has with them: which drink, what is happening to it, and where it stands if it was put down. */
-export interface CupNote { drink: number; state: 'none' | 'hold' | 'put' | 'brew' | 'ready'; x: number; y: number; z: number }
-const CUP = ['none', 'hold', 'put', 'brew', 'ready'] as const, NOCUP: CupNote = { drink: 0, state: 'none', x: 0, y: 0, z: 0 }
+/** What somebody has from the café. `drink` counts the drinks and then the food, and is what `state` is about; `cup` and `food` are what they hold meanwhile, 0 for nothing. */
+export interface CupNote { drink: number; state: 'none' | 'hold' | 'put' | 'brew' | 'ready'; cup: number; food: number }
+const CUP = ['none', 'hold', 'put', 'brew', 'ready'] as const, NOCUP: CupNote = { drink: 0, state: 'none', cup: 0, food: 0 }
 /** `seat` is the sitting this visitor is in at this moment, or ''. A chair in the database only counts while its owner says the same here. */
 export interface Visitor extends Spot { id: string; tab: string; name: string; avatar: number; area: string; inside: boolean; watch: string; seat?: string; cup: CupNote; at: number }
 type Meta = Partial<Visitor> & { p?: number[] } // Supabase allows ten fields in one presence, so the place is a single list
-const cupFrom = (p: unknown): CupNote => { const [, , , , , d, s, x, y, z] = Array.isArray(p) ? p : []; return { drink: Math.round(num(d, 0, 20)), state: CUP[Math.round(num(s, 0, 4))], x: num(x, -14, 14), y: num(y, 0, 22), z: num(z, -52, 6) } }
+const cupFrom = (p: unknown): CupNote => { const [, , , , , d, s, c, f] = Array.isArray(p) ? p : [], drink = Math.round(num(d, 0, 20)), state = CUP[Math.round(num(s, 0, 4))], food = Math.round(num(f, 0, 9)); return { drink, state, cup: Math.round(num(c, 0, 9)) || (state === 'hold' && !food ? drink : 0), food } }
 const from = (p: unknown): Spot => { const [floor, x, y, z, yaw] = Array.isArray(p) ? p : []; return spot({ floor, x, y, z, yaw }) }
 /** In place of a seat: this one has got up and is walking to the doors. */
 export const OUT = '-'
@@ -86,7 +86,7 @@ class Library {
     this.timer = t; this.sent = { ...h }; const r = (v: number) => Math.round(v * 100) / 100; void this.ch!.send({ type: 'broadcast', event: 'move', payload: { u: whoIs().uid, t: TAB, floor: h.floor, x: r(h.x), y: r(h.y), z: r(h.z), yaw: r(h.yaw), at: Date.now() } })
   }
   private due = 0
-  tell(now = false) { clearTimeout(this.due); this.due = window.setTimeout(() => { if (!this.joined || !this.ch || this.asleep) return; const m = whoIs(), w = this.want; if (w.hidden || w.veil || !w.inside) { if (this.tracked) { this.tracked = ''; void this.ch.untrack() } return } const k = JSON.stringify([w, m.name, m.avatar, m.uid]); if (k === this.tracked && !now) return; this.tracked = k; this.told = Date.now(); const h = this.here, c = w.cup, r = (v: number) => Math.round(v * 100) / 100; void this.ch.track({ tab: TAB, name: called(m.uid, m.name), avatar: m.avatar, area: w.area, inside: w.inside, watch: w.watch, seat: w.seat, p: [h.floor, r(h.x), r(h.y), r(h.z), r(h.yaw), c.drink, CUP.indexOf(c.state), r(c.x), r(c.y), r(c.z)], at: Date.now() }) }, now ? 0 : 400) }
+  tell(now = false) { clearTimeout(this.due); this.due = window.setTimeout(() => { if (!this.joined || !this.ch || this.asleep) return; const m = whoIs(), w = this.want; if (w.hidden || w.veil || !w.inside) { if (this.tracked) { this.tracked = ''; void this.ch.untrack() } return } const k = JSON.stringify([w, m.name, m.avatar, m.uid]); if (k === this.tracked && !now) return; this.tracked = k; this.told = Date.now(); const h = this.here, c = w.cup, r = (v: number) => Math.round(v * 100) / 100; void this.ch.track({ tab: TAB, name: called(m.uid, m.name), avatar: m.avatar, area: w.area, inside: w.inside, watch: w.watch, seat: w.seat, p: [h.floor, r(h.x), r(h.y), r(h.z), r(h.yaw), c.drink, CUP.indexOf(c.state), c.cup, c.food], at: Date.now() }) }, now ? 0 : 400) }
   /** A free place to stand near x, z: not where somebody else is. Everyone starts looking in a direction of their own, so two people arriving together part ways. */
   room(floor: number, x: number, z: number, ok: (x: number, z: number) => boolean): [number, number] {
     const h = hashOf(whoIs().uid || TAB), taken = [...this.people.values()].filter(p => p.inside && p.floor === floor), free = (X: number, Z: number, gap: number) => ok(X, Z) && !taken.some(p => Math.hypot(p.x - X, p.z - Z) < gap)

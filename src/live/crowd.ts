@@ -25,7 +25,7 @@ export class Crowd {
       const go = jump ? 0 : Math.hypot(o.x - ox, o.z - oz) / Math.max(dt, 0.001); o.speed += (go - o.speed) * (1 - Math.exp(-dt * 6)); const walking = o.speed > 0.16, face = walking && d > 0.12 ? Math.atan2(vx - o.x, vz - o.z) : v.yaw + Math.PI; o.yaw += turn(o.yaw, face) * (1 - Math.exp(-dt * 5))
       const want = walking ? WOMAN.has(v.avatar) ? 'walkf' : 'walkm' : 'stand'; if (o.move !== want) { o.move = want; o.mix = 0; if (walking) o.t = 0 }
       const show = i < this.most && far < 60 && far > 0.55 && !!o.p; o.g.visible = show; o.g.position.set(o.x, o.y, o.z); o.g.rotation.y = o.yaw; if (!show) return
-      o.t += dt * (walking ? Math.max(0.5, Math.min(2.2, o.speed / 1.15)) : this.calm ? 0.2 : 1); o.mix = Math.min(1, o.mix + dt / 0.45); if (far < 34 || o.posed !== o.p) { o.posed = o.p; o.p!.play(M[o.move], o.t, o.mix < 1 ? 1 - Math.exp(-dt * 9) : 1, sampleMove) } if (o.arm && v.cup.state === 'hold') o.p!.lay(o.arm)
+      o.t += dt * (walking ? Math.max(0.5, Math.min(2.2, o.speed / 1.15)) : this.calm ? 0.2 : 1); o.mix = Math.min(1, o.mix + dt / 0.45); if (far < 34 || o.posed !== o.p) { o.posed = o.p; o.p!.play(M[o.move], o.t, o.mix < 1 ? 1 - Math.exp(-dt * 9) : 1, sampleMove) } if (o.arm && (v.cup.cup || v.cup.food)) o.p!.lay(o.arm)
     })
   }
   /** Where somebody carries their cup, from the hand itself, or null if they cannot be seen. */

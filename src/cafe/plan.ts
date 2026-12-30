@@ -2,7 +2,7 @@
    `bar` is a frame whose x runs along the counter (towards the front doors) and whose z is the distance from the wall. */
 export const WALLX = 12.2, NEAR = -31.0, FAR = -39.9, BAR_Z = -37.65
 export const bar = (x: number, z: number): [number, number] => [WALLX - z, BAR_Z + x]
-export interface Seat { id: string; name: string; x: number; z: number; eye: number; yaw: number; pitch: number; cup: [number, number, number] }
+export interface Seat { id: string; name: string; x: number; z: number; eye: number; yaw: number; pitch: number; cup: [number, number, number]; /** Room for a plate beside it. */ plate: [number, number, number] }
 export interface CafeTable { x: number; z: number; chairs: { x: number; z: number; ry: number }[] }
 const PI = Math.PI
 /** Small round tables, 62 cm across. */
@@ -15,9 +15,9 @@ export const TABLES: CafeTable[] = [
 export const SOFA = { x: 9.35, z: -31.55 }, LOW = { x: 9.05, z: -32.62 }, ARM = { x: 7.98, z: -32.5 }
 /** Where you can sit down with your cup. */
 export const SEATS: Seat[] = [
-  { id: 'window', name: 'Window table', x: 11.72, z: -34.36, eye: 1.2, yaw: 1.72, pitch: -0.16, cup: [11.03, 0.752, -34.42] },
-  { id: 'sofa', name: 'Leather sofa', x: 9.55, z: -31.72, eye: 1.1, yaw: 0.06, pitch: -0.13, cup: [9.27, 0.43, -32.42] },
-  { id: 'round', name: 'Round table', x: 8.62, z: -39.2, eye: 1.2, yaw: -2.52, pitch: -0.14, cup: [8.68, 0.752, -38.68] },
+  { id: 'window', name: 'Window table', x: 11.72, z: -34.36, eye: 1.2, yaw: 1.72, pitch: -0.16, cup: [11.03, 0.752, -34.42], plate: [10.87, 0.752, -34.28] },
+  { id: 'sofa', name: 'Leather sofa', x: 9.55, z: -31.72, eye: 1.1, yaw: 0.06, pitch: -0.13, cup: [9.27, 0.43, -32.42], plate: [9.085, 0.43, -32.41] },
+  { id: 'round', name: 'Round table', x: 8.62, z: -39.2, eye: 1.2, yaw: -2.52, pitch: -0.14, cup: [8.68, 0.752, -38.68], plate: [8.53, 0.752, -38.572] },
 ]
 /** Standing at the counter, and where the finished cup is put down. */
 export const COUNTER = { x: 9.02, z: -37.1, yaw: -1.6, pitch: -0.13 }, PICKUP: [number, number, number] = [10.34, 1.0505, -37.7]

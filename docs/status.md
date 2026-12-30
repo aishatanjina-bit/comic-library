@@ -15,6 +15,7 @@ Checked on 29 December 2026 with several browsers against the project's own migr
 | Readers' notes, ratings, reading progress | `reviews`, `reading_progress`. The invented ratings are gone |
 | Creator Studio | Drafts, chapters, uploads to a private bucket, review by an admin, publishing, statistics |
 | Coffee | Menu, orders with quantities and instructions, live status, staff page at `#/staff/orders` |
+| The glass case | Croissants, pains au chocolat, muffins, cookies, cinnamon buns and baguettes, one count for everybody |
 
 ## Not finished
 - **Published creator comics open on their own page**, not yet as a book on the 3D shelves.
@@ -125,3 +126,11 @@ Checks: `tests/backend.test.mjs` and `tests/together.test.mjs`.
 ## Counting visitors
 
 Vercel Web Analytics, as it comes (`src/main.tsx`), without cookies or anything of our own. One load of the site is one page view; moving about inside it changes only the part after the `#`, which Vercel does not count. A visitor is a hash that Vercel makes from the request and renews every day: any number of visits and refreshes on one day is one visitor, and the same person on two days is two in a longer report. That cannot be changed without tracking people, so it has been left alone.
+
+## The glass case
+
+Run `supabase/update-8.sql` once. Until then the case works, but each page counts for itself. The site may go live before it.
+
+34 things lie in the case, and every one of them can be taken on its own. An order takes one from the count (`order_food`; the row is locked, so the last one goes to one visitor), the barista picks that very one up with the tongs, puts it on a plate and brings it to the counter; the others stay where they are. Everybody else sees the same, and the same number left on the menu. Off the case it is on a plate in the left hand, beside the cup if there is one, and gone in four bites. An order that is called off before it was handed over goes back. A fresh tray comes out ten minutes after the last one of a kind has gone, and every morning (Dhaka time).
+
+The café is one packed model. `tools/cafe_food.mjs` notes which triangles belong to which thing (`src/cafe/pieces.json`); run it again after changing `tools/cafe_build.ts`. `src/cafe/tray.ts` hides and copies them, `src/cafe/pastry.ts` keeps the count, `Cafe.fetch` is the barista's part.
