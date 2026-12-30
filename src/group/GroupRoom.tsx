@@ -49,10 +49,10 @@ function NameCard({ table, onClose, onDone }: { table: number; onClose(): void; 
     <fieldset className="choices"><legend>Your character</legend><div className="pick-faces">{AVATARS.map((a, i) => <label key={a}><input type="radio" name="group-face" checked={face === i} onChange={() => setFace(i)} aria-label={a} /><Portrait avatar={i} w={64} h={78} /></label>)}</div></fieldset>
     <div className="card-foot"><button className="plaque t-ui">Take the seat</button><button type="button" className="link t-ui" onClick={onClose}>Not now</button></div></form></Card>
 }
-function ComicCard({ now, fresh, onClose, onPick }: { now: string; fresh: boolean; onClose(): void; onPick(id: string): void }) {
+export function ComicCard({ now, fresh, title = 'A comic for the table', note = 'Everyone at the table gets the same comic. You turn the pages.', go = 'Start reading together', onClose, onPick }: { now: string; fresh: boolean; title?: string; note?: string; go?: string; onClose(): void; onPick(id: string): void }) {
   const l = BOOKS.filter(b => !b.scan || catalogued(b.id)), [v, set] = useState(now || l[0].id), b = bookOf(v)!
-  return <Card label="A comic for the table" onClose={onClose} wide><h3 className="card-title">A comic for the table</h3><p className="card-note">Everyone at the table gets the same comic. You turn the pages.</p><div role="radiogroup" aria-label="Comic" className="pick-rail on-dark">{l.map(q => <label key={q.id} className="pick-book"><input type="radio" name="group-book" checked={v === q.id} onChange={() => set(q.id)} aria-label={`${q.title}, ${q.author}`} /><Cover b={q} /></label>)}</div>
-    <p lang={b.lang} className="t-lead m-0 font-serif font-semibold text-[#f3ead8]">{b.title}</p><div className="card-foot"><button className="plaque t-ui" disabled={!fresh && v === now} onClick={() => onPick(v)}>{fresh ? 'Start reading together' : 'Read this one'}</button><button className="link t-ui" onClick={onClose}>Not now</button></div></Card>
+  return <Card label={title} onClose={onClose} wide><h3 className="card-title">{title}</h3><p className="card-note">{note}</p><div role="radiogroup" aria-label="Comic" className="pick-rail on-dark">{l.map(q => <label key={q.id} className="pick-book"><input type="radio" name="group-book" checked={v === q.id} onChange={() => set(q.id)} aria-label={`${q.title}, ${q.author}`} /><Cover b={q} /></label>)}</div>
+    <p lang={b.lang} className="t-lead m-0 font-serif font-semibold text-[#f3ead8]">{b.title}</p><div className="card-foot"><button className="plaque t-ui" disabled={!fresh && v === now} onClick={() => onPick(v)}>{fresh ? go : 'Read this one'}</button><button className="link t-ui" onClick={onClose}>Not now</button></div></Card>
 }
 
 /* ---------- the talk at the table ---------- */

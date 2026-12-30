@@ -23,7 +23,7 @@ class Library {
   elsewhere = new Set<string>()
   /** How many other tabs or devices of mine are in the building. */
   twins = 0
-  private ch: RealtimeChannel | null = null; private want = { inside: false, area: '', watch: '', seat: '', cup: NOCUP, hidden: false }; private here: Spot = { floor: 0, x: 0, y: 1.68, z: 0, yaw: 0 }; private sent: Spot | null = null; private tracked = ''; private asleep = false; private touched = Date.now(); private left = 0
+  private ch: RealtimeChannel | null = null; private want = { inside: false, area: '', watch: '', seat: '', cup: NOCUP, hidden: false, /** In a private seat: here, but not to be seen. */ veil: false }; private here: Spot = { floor: 0, x: 0, y: 1.68, z: 0, yaw: 0 }; private sent: Spot | null = null; private tracked = ''; private asleep = false; private touched = Date.now(); private left = 0
   private subs = new Set<() => void>(); private ears = new Set<(to: string, kind: string, from: string) => void>(); private last = new Map<string, number>(); private timer = 0; private again = 0; private started = false
   start() {
     if (this.started || !sb) return; this.started = true; onIdentity(m => this.join(m)); const awake = () => { this.touched = Date.now(); if (this.asleep) { this.asleep = false; this.tell(true); this.naps.forEach(f => f(false)) } }
@@ -66,16 +66,16 @@ class Library {
   hear(f: (to: string, kind: string, from: string) => void) { this.ears.add(f) }
   react(to: string, kind: string) { void this.ch?.send({ type: 'broadcast', event: 'react', payload: { u: whoIs().uid, to, kind } }) }
   /** What others may know about me. */
-  set(p: Partial<typeof this.want>) { const o = JSON.stringify(this.want); Object.assign(this.want, p); if (JSON.stringify(this.want) !== o) this.tell(p.seat !== undefined || p.inside !== undefined || p.cup !== undefined) }
+  set(p: Partial<typeof this.want>) { const o = JSON.stringify(this.want); Object.assign(this.want, p); if (JSON.stringify(this.want) !== o) this.tell(p.seat !== undefined || p.inside !== undefined || p.veil !== undefined || p.cup !== undefined) }
   /** Called from the hall a few times a second with where I am. */
   walk(s: Spot) { this.here = s; this.step(false) }
   private step(force: boolean) {
-    const n = this.people.size, t = performance.now(), o = this.sent, h = this.here; if (!this.joined || !n || !this.want.inside || this.want.hidden || this.asleep) return; const gap = Math.max(250, n * 80) // more people, fewer updates each
+    const n = this.people.size, t = performance.now(), o = this.sent, h = this.here; if (!this.joined || !n || !this.want.inside || this.want.hidden || this.want.veil || this.asleep) return; const gap = Math.max(250, n * 80) // more people, fewer updates each
     if (!force && (t - this.timer < gap || o && o.floor === h.floor && Math.hypot(o.x - h.x, o.z - h.z, o.y - h.y) < 0.04 && Math.abs(o.yaw - h.yaw) < 0.05)) return
     this.timer = t; this.sent = { ...h }; const r = (v: number) => Math.round(v * 100) / 100; void this.ch!.send({ type: 'broadcast', event: 'move', payload: { u: whoIs().uid, t: TAB, floor: h.floor, x: r(h.x), y: r(h.y), z: r(h.z), yaw: r(h.yaw), at: Date.now() } })
   }
   private due = 0
-  tell(now = false) { clearTimeout(this.due); this.due = window.setTimeout(() => { if (!this.joined || !this.ch || this.asleep) return; const m = whoIs(), w = this.want; if (w.hidden || !w.inside) { if (this.tracked) { this.tracked = ''; void this.ch.untrack() } return } const k = JSON.stringify([w, m.name, m.avatar, m.uid]); if (k === this.tracked && !now) return; this.tracked = k; this.told = Date.now(); const h = this.here, c = w.cup, r = (v: number) => Math.round(v * 100) / 100; void this.ch.track({ tab: TAB, name: called(m.uid, m.name), avatar: m.avatar, area: w.area, inside: w.inside, watch: w.watch, seat: w.seat, p: [h.floor, r(h.x), r(h.y), r(h.z), r(h.yaw), c.drink, CUP.indexOf(c.state), r(c.x), r(c.y), r(c.z)], at: Date.now() }) }, now ? 0 : 400) }
+  tell(now = false) { clearTimeout(this.due); this.due = window.setTimeout(() => { if (!this.joined || !this.ch || this.asleep) return; const m = whoIs(), w = this.want; if (w.hidden || w.veil || !w.inside) { if (this.tracked) { this.tracked = ''; void this.ch.untrack() } return } const k = JSON.stringify([w, m.name, m.avatar, m.uid]); if (k === this.tracked && !now) return; this.tracked = k; this.told = Date.now(); const h = this.here, c = w.cup, r = (v: number) => Math.round(v * 100) / 100; void this.ch.track({ tab: TAB, name: called(m.uid, m.name), avatar: m.avatar, area: w.area, inside: w.inside, watch: w.watch, seat: w.seat, p: [h.floor, r(h.x), r(h.y), r(h.z), r(h.yaw), c.drink, CUP.indexOf(c.state), r(c.x), r(c.y), r(c.z)], at: Date.now() }) }, now ? 0 : 400) }
   /** A free place to stand near x, z: not where somebody else is. Everyone starts looking in a direction of their own, so two people arriving together part ways. */
   room(floor: number, x: number, z: number, ok: (x: number, z: number) => boolean): [number, number] {
     const h = hashOf(whoIs().uid || TAB), taken = [...this.people.values()].filter(p => p.inside && p.floor === floor), free = (X: number, Z: number, gap: number) => ok(X, Z) && !taken.some(p => Math.hypot(p.x - X, p.z - Z) < gap)

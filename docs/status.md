@@ -91,3 +91,11 @@ Run `supabase/update-5.sql` once, after `update-4.sql`. Until then anybody sits 
 Whoever sits down first is the host. A new table is private: visitors ask, or are invited. The host can open it to everyone, answer, remove, name a co-host, hand the table on, and end the reading or the whole session. If the host leaves, closes the page or loses the connection, the co-host takes over, else whoever has sat there longest. Questions are rows in `group_requests` that only the asker and the host can read; every rule is checked in the database (`20261230000010_group_hosts.sql`). Screens: `src/group/Host.tsx`. Accounts have no usernames, so the name after the @ is made from the display name and a number that belongs to the visitor (`handleOf`).
 
 What is said at a long table is kept while somebody sits there and deleted when the last reader leaves. Only those at the table can read it.
+
+## Seats for one
+
+Run `supabase/update-6.sql` once. Until then you can sit on the sofas and at the café's seats, but nobody sees what you read.
+
+Seven seats: the café's window seat, leather sofa, round table and armchair, and the three sofas under the picture walls (`src/solo/plan.ts`). Others see the reader's name and character, the comic, its chapter if it has any, and the page. **Private** shows only that the seat is taken: the database keeps who it is in the private schema (`private.quiet_readers`), sends a closed row to everybody else, and the visitor leaves the list of who is here for as long as they sit there. The figure in a private seat belongs to the seat, not to the person. Nobody joins a reading here; *Ask to read together* starts an ordinary private conversation that the reader may refuse.
+
+Chapters are only shown where the comic has them. Of the library's comics that is *The Potion of Flight*, whose episodes were taken from the printed book.

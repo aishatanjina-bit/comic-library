@@ -1,11 +1,13 @@
 import type { Cast } from '../art/kit'
-export interface Book { id: string; dept: string; title: string; author: string; desc: string; lang?: string; c: [string, string]; cover: [string, string]; cast: Cast; beats: string[]; scan?: Scan; rights?: Rights }
+export interface Book { id: string; dept: string; title: string; author: string; desc: string; lang?: string; c: [string, string]; cover: [string, string]; cast: Cast; beats: string[]; scan?: Scan; rights?: Rights; /** Where its chapters begin, for a comic that has any: first page and name, as printed. */ chapters?: [number, string][] }
 /** A real comic, read from pictures of its own pages. `pages` is what lies between the covers, numbered as printed. Heights are for a width of 1. */
 export interface Scan { dir: string; pages: number; page: number; cover: number; back: number }
 /** Whose work it is, and on what terms it is here. */
 export interface Rights { series: string; creator: string; license: string; short: string; licenseUrl: string; source: string; copyright: string }
 export const PAGES = 10
 export const pagesOf = (b?: Book | null) => b?.scan?.pages ?? PAGES
+/** The chapter a page belongs to, or '' where the comic has none. */
+export const chapterOf = (b: Book, page: number) => b.chapters?.filter(c => c[0] <= page).at(-1)?.[1] ?? ''
 /** Leaves in a book, covers included: also how often you turn to reach the end. */
 export const leavesOf = (b?: Book | null) => Math.ceil(pagesOf(b) / 2) + 2
 /** Title lettering, by department. */
@@ -168,6 +170,7 @@ export const BOOKS: Book[] = [
 
   // A real, published comic. The original PDF lies beside its page pictures, and tools/pages_from_pdf.py makes the one from the other.
   { id: 'potion-of-flight', dept: 'fantasy-adventure', title: 'The Potion of Flight', author: 'David Revoy', c: ['#2c86ad', '#ffe3a0'], desc: 'Pepper is a young witch with more ideas than patience, and Carrot is the cat who has to live with them. Together they brew potions, hunt for ingredients and enter a potion contest. The first eleven episodes of Pepper&Carrot, with a sketchbook at the back.', cover: ['sky.day', ''], cast: {}, beats: [],
+    chapters: [[3, 'Episode 1: The Potion of Flight'], [6, 'Episode 2: Rainbow Potions'], [11, 'Episode 3: The Secret Ingredients'], [18, 'Episode 4: Stroke of Genius'], [23, 'Episode 5: Special holiday episode'], [27, 'Episode 6: The Potion Contest'], [36, 'Episode 7: The Wish'], [41, 'Episode 8: Pepper’s Birthday Party'], [47, 'Episode 9: The Remedy'], [54, 'Episode 10: Summer Special'], [59, 'Episode 11: The Witches of Chaosah'], [65, 'Sketchbook']],
     scan: { dir: 'comics/potion-of-flight', pages: 71, page: 810 / 621, cover: 853 / 656, back: 853 / 636 },
     rights: { series: 'Pepper&Carrot', creator: 'David Revoy', license: 'Creative Commons Attribution 4.0 International (CC BY 4.0)', short: 'CC BY 4.0', licenseUrl: 'https://creativecommons.org/licenses/by/4.0/', source: 'https://www.peppercarrot.com/', copyright: 'David Revoy' } }
 ]
