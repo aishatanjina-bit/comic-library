@@ -58,7 +58,7 @@ The files are part of the website, not of Supabase Storage: its bucket takes pic
 
 The first screen is a photograph of the outside (made with ChatGPT by the site's owner), laid out in depth so that the eye can walk up the path. It stops before the steps, where the title and "Enter the library" stand.
 
-**Going in** (12.6 s, "Skip" at any moment): the photographed doors open inwards, the camera walks through them, looks up, and the doors close behind you. **Going out** (about 16 s): on foot to the doors, they swing out into the garden, down the path, and a slow look back while they close. One camera leads both, in the metres of the hall (`HallStage.comeIn`, `goOut`); the photograph is drawn from the same place, so the hall is always exactly behind its doorway.
+**Going in** (12.6 s, "Skip" at any moment): the photographed doors open inwards, the camera walks through them, looks up, and the doors close behind you. **Going out** (about 2 s, 2.5 s for somebody who faces the doors): one movement from wherever the visitor is, back through the hall and the doors, still looking at the library, while the doors close. From more than 11 m away, or from upstairs, the middle of the hall passes in the dark. The seat, open questions and presence are given up at the click, by one call that also survives a closed page (`leaveHall`). The photograph waits, unseen and idle, for the whole visit, so the way out never loads anything. One camera leads both, in the metres of the hall (`HallStage.comeIn`, `leaving`, `goOut`); the photograph is drawn from the same place, so the hall is always exactly behind its doorway.
 
 The garden seen from the doors has no photograph of its own: `garden.webp` is composed of the owner's photographs (path, hedges, lawn and leaves) and can be replaced by a real one with the path in the same place.
 
@@ -67,7 +67,7 @@ The garden seen from the doors has no photograph of its own: `garden.webp` is co
 | Depths, the walk, the doors and the shader | `src/arrival/scene.ts` (runs in `worker.ts`, so it stays smooth while the library loads) |
 | The screen: first picture, loading percentage, "Go to the entrance" | `src/arrival/Arrival.tsx` |
 | The garden, seen from the doors | `src/three/garden.ts` |
-| The way out is the way in, backwards; both silent | `doorway` in `src/three/HallStage.ts` |
+| The way out passes the same places as the way in, backwards and without the pauses; both silent | `doorway` in `src/three/HallStage.ts` |
 | Pictures: `-first` as taken, `-front` trees, lamps, benches, sign, `-back` what is behind them, `-mask`, `path` | `public/arrival` |
 
 Not shown when the address leads to a shelf, floor, table, the café or a page (`#...`). With reduced motion it is a still picture and you are inside at once.
@@ -121,3 +121,7 @@ Run `supabase/update-7.sql` once, **before** this version of the site goes live.
 Where somebody stands is kept in `private.whereabouts`, a line per visitor that is overwritten, cannot be read by anybody, and is deleted when they leave.
 
 Checks: `tests/backend.test.mjs` and `tests/together.test.mjs`.
+
+## Counting visitors
+
+Vercel Web Analytics, as it comes (`src/main.tsx`), without cookies or anything of our own. One load of the site is one page view; moving about inside it changes only the part after the `#`, which Vercel does not count. A visitor is a hash that Vercel makes from the request and renews every day: any number of visits and refreshes on one day is one visitor, and the same person on two days is two in a longer report. That cannot be changed without tracking people, so it has been left alone.

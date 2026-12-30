@@ -132,23 +132,24 @@ export class Scene {
 export type From = 'garden' | 'doors' | 'inside'
 export type Said = { do: 'start'; canvas: OffscreenCanvas; photo: 'wide' | 'tall'; from: From; pics: string; small: boolean; w: number; h: number; dpr: number } | { do: 'size'; w: number; h: number; dpr: number } | { do: 'go' } | { do: 'hurry' }
   /** On the way through the doors: where the eye of the hall is now (null once you are inside), and how far the doors are open. */ | { do: 'eye'; at: Eye | null; open: number } | { do: 'stop' }
-export type Heard = { is: 'shown' } | { is: 'there' } | { is: 'failed' }
+export type Heard = { is: 'shown' } | { is: 'there' } | { is: 'failed' } | /** The graphics card has dropped the picture. */ { is: 'lost' }
 /** Runs the photograph, in a worker where the browser can, so that it stays smooth while the library is being built on the main thread. */
 export function run(tell: (h: Heard) => void) {
   let scene: Scene | null = null, walk: Walk | null = null, photo = PHOTOS.wide, w = 1, h = 1, dpr = 1, raf = 0, was = 0, clock = 0, off = false, slow = 0, shown = false, told = false, go = false, hurry = false, from: From = 'garden', eye: { at: Eye | null; open: number } | null = null
   const tick = (now: number) => {
-    if (off || !scene || !walk) return; raf = requestAnimationFrame(tick); const gap = was ? (now - was) / 1000 : 0, dt = Math.min(0.1, gap); was = now; clock += dt // a hidden tab does not walk on
+    if (off || !scene || !walk) return
+    if (eye ? !eye.at : from === 'inside') { raf = was = slow = 0; scene.clear(); if (!shown) { shown = true; tell({ is: 'shown' }) } return } // the visitor is inside: ready at once, and no work until then
+    raf = requestAnimationFrame(tick); const gap = was ? (now - was) / 1000 : 0, dt = Math.min(0.1, gap); was = now; clock += dt // a hidden tab does not walk on
     slow = gap > 0.03 && gap < 0.5 ? slow + 1 : Math.max(0, slow - 1); if (slow > 24 && dpr > 0.75) { dpr = Math.max(0.75, dpr * 0.8); slow = 0 }
-    if (eye) { if (eye.at) scene.draw(walk.from3(eye.at, eye.open, clock), w, h, dpr); else scene.clear() }
-    else if (from === 'inside') scene.clear()
+    if (eye?.at) scene.draw(walk.from3(eye.at, eye.open, clock), w, h, dpr)
     else { if (go) walk.go(); if (hurry) walk.hurry = 5; scene.draw(walk.at(clock, dt), w, h, dpr); if (walk.done && !told) { told = true; tell({ is: 'there' }) } }
     if (!shown) { shown = true; tell({ is: 'shown' }) }
   }
   return async (m: Said) => {
-    if (m.do === 'size') { ({ w, h, dpr } = m); walk?.resize(w, h); if (eye?.at && !eye.open) eye = { at: rest(w / h), open: 0 } } else if (m.do === 'go') go = true; else if (m.do === 'hurry') hurry = true; else if (m.do === 'eye') eye = m; else if (m.do === 'stop') { off = true; cancelAnimationFrame(raf); scene?.dispose(); scene = null }
+    if (m.do === 'size') { ({ w, h, dpr } = m); walk?.resize(w, h); if (eye?.at && !eye.open) eye = { at: rest(w / h), open: 0 } } else if (m.do === 'go') go = true; else if (m.do === 'hurry') hurry = true; else if (m.do === 'eye') { eye = m; if (!raf && m.at && scene) raf = requestAnimationFrame(tick) } else if (m.do === 'stop') { off = true; cancelAnimationFrame(raf); scene?.dispose(); scene = null }
     else try {
       ({ w, h, dpr, from } = m); photo = PHOTOS[m.photo]; const pic = async (n: string) => { const r = await fetch(`${m.pics}${n}.webp?2`) /* a new number when the pictures change, for browsers that keep the old ones */; if (!r.ok) throw new Error(n); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) }, s = m.small ? '-s' : ''
-      const [front, back, mask, path] = await Promise.all([pic(m.photo + '-front' + s), pic(m.photo + '-back' + s), pic(m.photo + '-mask'), pic('path')]); if (off) return; scene = new Scene(m.canvas, photo, { front, back, mask, path }); walk = new Walk(photo, w, h, from !== 'garden'); raf = requestAnimationFrame(tick)
+      const [front, back, mask, path] = await Promise.all([pic(m.photo + '-front' + s), pic(m.photo + '-back' + s), pic(m.photo + '-mask'), pic('path')]); if (off) return; m.canvas.addEventListener('webglcontextlost', () => { if (!off) tell({ is: 'lost' }) }); scene = new Scene(m.canvas, photo, { front, back, mask, path }); walk = new Walk(photo, w, h, from !== 'garden'); raf = requestAnimationFrame(tick)
     } catch (e) { console.warn('arrival', e); if (!off) tell({ is: 'failed' }) }
   }
 }

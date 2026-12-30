@@ -10,8 +10,14 @@ function start() {
   every(1000, () => { if (!me) return; const t = Date.now() - at, far = !sent || sent.floor !== me.floor || Math.hypot(sent.x - me.x, sent.z - me.z) > 0.6; if (t > 15e3 || far && t > 2500) void tellPlace() })
   addEventListener('pagehide', () => { if (me && token && !library.twins) void fetch(`${address}/rest/v1/rpc/leave_library`, { method: 'POST', keepalive: true, headers: { apikey: publicKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}' }).catch(() => { }) })
 }
+/** Out of the building: my seat, my questions and my place are given up in one go, even if this page is closed the next moment. If the line is down it is tried again,
+    and whatever never arrives is cleared by the database when it has not heard from me for 45 seconds. Another tab of mine that is still inside keeps its seat. */
+export function leaveHall(tries = 3) {
+  me = sent = null; if (!sb || !token || library.twins) return
+  void fetch(`${address}/rest/v1/rpc/leave_library`, { method: 'POST', keepalive: true, headers: { apikey: publicKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}' }).then(r => { if (!r.ok) throw 0 }).catch(() => { if (tries > 1) setTimeout(() => { if (!me) leaveHall(tries - 1) }, 1500) })
+}
 /** Called all the time with my place in the hall, or null when I am not in it. */
-export function iAm(p: Spot) { start(); if (!p && me && !library.twins && !library.sitting) { sent = null; void call('leave_library').catch(() => { }) } me = p }
+export function iAm(p: Spot) { start(); if (!p && me && !library.sitting) return leaveHall(); me = p }
 export const myPlace = () => me
 /** Say it now, and wait until it is known. Anybody who asks somebody something does this first. */
 export async function tellPlace() { if (!me) return; const p = me; at = Date.now(); sent = { ...p }; try { await call('here', { p_floor: p.floor, p_x: p.x, p_z: p.z }) } catch { sent = null } }
