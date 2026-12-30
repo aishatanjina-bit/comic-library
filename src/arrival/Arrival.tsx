@@ -4,7 +4,7 @@ import { PHOTOS, frame, run, which, type Eye, type From, type Heard, type Said }
 
 const AT = import.meta.env.BASE_URL + 'arrival/', still = matchMedia('(prefers-reduced-motion: reduce)').matches
 /** What the hall tells the photograph on the way in and out. */
-export interface Front { /** The photograph can open its doors; without it, the visitor is simply inside. */ live: boolean; eye(at: Eye | null, open: number): void }
+export interface Front { /** The photograph can open its doors; without it, the visitor is simply inside. */ live: boolean; /** It could not be shown at all, so there is nothing to wait for. */ flat?: boolean; eye(at: Eye | null, open: number): void }
 interface Props { from: From; load: number; ready: boolean; failed: boolean; front: RefObject<Front>; /** Standing before the doors. */ onThere: () => void }
 
 /** The outside of the library: seen from its garden first, then from before the steps, where the title stands; its doors open onto the hall. A phone turned on its side gets the other photograph. */
@@ -17,8 +17,8 @@ export function Arrival(p: Props) {
 function Outside({ photo, from, load, ready, failed, front, onThere }: Props & { photo: 'wide' | 'tall' }) {
   const box = useRef<HTMLDivElement>(null), say = useRef<(m: Said) => void>(() => { }), [shown, setShown] = useState(false), [flat, setFlat] = useState(still), [seen, setSeen] = useState(false), cb = useRef({ onThere, from }); cb.current = { onThere, from }
   useEffect(() => {
-    const F = front.current; F.live = false; if (still) return; const c = document.createElement('canvas'); c.className = 'absolute inset-0 h-full w-full'; box.current!.append(c); let worker: Worker | null = null, off = false
-    const heard = (h: Heard) => { if (off) return; if (h.is === 'shown') { F.live = true; setShown(true) } else if (h.is === 'there') cb.current.onThere(); else { F.live = false; setFlat(true); setShown(false) } }
+    const F = front.current; F.live = F.flat = false; if (still) return; const c = document.createElement('canvas'); c.className = 'absolute inset-0 h-full w-full'; box.current!.append(c); let worker: Worker | null = null, off = false
+    const heard = (h: Heard) => { if (off) return; if (h.is === 'shown') { F.live = true; setShown(true) } else if (h.is === 'there') cb.current.onThere(); else { F.live = false; F.flat = true; setFlat(true); setShown(false) } }
     const size = () => ({ w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, innerWidth < 900 ? 2 : 1.5) }), start = (canvas: OffscreenCanvas): Said => ({ do: 'start', canvas, photo, from: cb.current.from, pics: new URL(AT, location.href).href, small: photo === 'wide' && Math.max(innerWidth, innerHeight) * devicePixelRatio < 1300, ...size() })
     try {
       if (!('transferControlToOffscreen' in c) || typeof OffscreenCanvas === 'undefined') throw 0

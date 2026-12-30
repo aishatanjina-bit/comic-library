@@ -39,8 +39,8 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), near = (a: number
 const toward = (dx: number, dz: number) => Math.atan2(-dx, -dz)
 
 /** A weight on hinges: from 0 to 1, gently at both ends. */
-/** How far the front doors open, how long one swing takes on its own, and when the visitor stands inside. */
-const OPEN = 1.46, SWING = 4.02, INSIDE = 12.6
+/** How far the front doors open, and how long they take to close behind somebody; when they begin to open, when they stand open, and when the visitor is inside. */
+const OPEN = 1.46, SWING = 4.02, OPENS = 4.7, OPENED = 9.9, INSIDE = 16.9
 const heavy = (x: number) => { const t = clamp(x, 0, 1); return t * t * t * (t * (t * 6 - 15) + 10) }
 /** A smooth way through places at given times, never going back between them. */
 const along = (P: [number, number][], t: number) => {
@@ -237,15 +237,16 @@ export class HallStage {
   }
   /* ---------- through the front doors ---------- */
   private once = false
-  /** One journey, `e` seconds from the doorstep: stand, let the doors open, walk through them, look up. On the way out the same seconds run backwards. */
+  /** One journey, `e` seconds from the welcome screen: up to the foot of the steps while the doors are still shut; stand there and watch both of them open, all the way;
+      only then through them, and look up. On the way out the same seconds run backwards. */
   private doorway(e: number) {
-    const g = rest(this.camera.aspect), S = this.door, z = along([[0, g.z], [1.1, g.z - 0.12], [6.2, g.z * 0.44], [9.1, 0.6], [11, S.z + 0.5], [12.6, S.z]], e), k = clamp((g.z - z) / (g.z - S.z), 0, 1)
-    this.pos.set(S.x * smooth(9.4, 12.6, e), g.y + (EYE - g.y) * smooth(0.2, 1, k) + Math.sin(e * 3.6) * 0.008 * smooth(0, 1.5, e) * (1 - smooth(11, 12.6, e)), z); this.yaw = this.yawTo = near(0, S.yaw) * smooth(9.8, 12.6, e); this.pitch = this.pitchTo = g.pitch + (S.pitch - g.pitch) * smooth(6, 12.6, e) + Math.sin(smooth(7.2, 12.6, e) * Math.PI) * 0.17
-    return OPEN * heavy((e - 0.8) / 5.2)
+    const g = rest(this.camera.aspect), S = this.door, near_ = g.z * (this.camera.aspect < 0.8 ? 0.56 : 0.5), z = along([[0, g.z], [0.5, g.z], [OPENS, near_], [OPENED, near_], [OPENED + 3.7, 0.6], [OPENED + 5.6, S.z + 0.5], [INSIDE, S.z]], e), k = clamp((g.z - z) / (g.z - S.z), 0, 1), walks = smooth(0.5, 1.5, e) * (1 - smooth(OPENS - 1, OPENS, e)) + smooth(OPENED, OPENED + 1, e) * (1 - smooth(INSIDE - 1.6, INSIDE, e))
+    this.pos.set(S.x * smooth(INSIDE - 3.2, INSIDE, e), g.y + (EYE - g.y) * smooth(0.2, 1, k) + Math.sin(e * 3.6) * 0.008 * walks, z); this.yaw = this.yawTo = near(0, S.yaw) * smooth(INSIDE - 2.8, INSIDE, e); this.pitch = this.pitchTo = g.pitch + (S.pitch - g.pitch) * smooth(OPENED, INSIDE, e) + Math.sin(smooth(OPENED + 1.6, INSIDE, e) * Math.PI) * 0.17
+    return OPEN * heavy((e - OPENS) / (OPENED - OPENS))
   }
   /** Into the library; then the doors close behind you. */
   private comeIn(e: number) {
-    this.doors(this.doorway(e), this.pos.z < -1.4); if (e > 5 && !this.once) { this.once = true; this.hall.grand.detail(0) } if (e < INSIDE) return
+    this.doors(this.doorway(e), this.pos.z < -1.4); if (e > 3 && !this.once) { this.once = true; this.hall.grand.detail(0) } if (e < INSIDE) return
     this.swing = { from: this.gate, to: 0, t: 0, dur: SWING }; this.view = this.dest = { at: 'walk' }; this.floor = 0; this.pitchTo = this.pitch; this.openHall(); this.cb.onEntered(); this.say()
   }
   /** Out of the library: the way in, backwards. The doors behind you open, you go back through them to where you first stood, and they close. */

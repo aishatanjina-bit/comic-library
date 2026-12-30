@@ -97,10 +97,10 @@ void main(){
   vec3 col=mix(mix(house,sky,air),ground,low); col=hedges(col,O,v);
   float ex=mix(min(w.x,size.x-w.x),min(gp.x,size.x-gp.x),low), see=mix(1.,smoothstep(0.,mix(46.,420.,air*(1.-low)),ex-14.)*mix(1.,smoothstep(.32,.36,Z),low)*smoothstep(.1,.42,facing(v)),turned); // where the photograph ends the garden goes on
   if(open!=0.){ // the two leaves on their hinges, and between them the hall itself
-    float px=(1.-O.z)*far/(mpp*cam.z), way=smoothstep(-px,px,inside(w)-.4), sn=sin(open), cs=cos(open), kp=mpp/far, leaf=0.; vec3 wood=vec3(0.);
+    float px=(1.-O.z)*far/(mpp*cam.z), way=smoothstep(-px,px,inside(w)-.4), sn=sin(open), cs=cos(open), kp=mpp/far, leaf=0., shut=px*3.*(1.-smoothstep(.0,.05,abs(open))); vec3 wood=vec3(0.); // shut, the leaves meet without a gap
     for(float i=-1.;i<2.;i+=2.){
-      float X=door.x-c.x+i*door.y-O.x, N=1.-O.z, det=-v.x*kp*sn-i*cs*v.z, tt=(-X*kp*sn-i*cs*N)/det, rr=(v.x*N-v.z*X)/det; if(tt<=0.||rr<0.||rr>door.y) continue;
-      vec2 a=vec2(door.x+i*(door.y-rr), c.y+O.y+v.y*tt); float m=smoothstep(-px,px,inside(a)-.2)*smoothstep(0.,px*2.,door.y-rr);
+      float X=door.x-c.x+i*door.y-O.x, N=1.-O.z, det=-v.x*kp*sn-i*cs*v.z, tt=(-X*kp*sn-i*cs*N)/det, rr=(v.x*N-v.z*X)/det; if(tt<=0.||rr<0.||rr>door.y+shut) continue;
+      vec2 a=vec2(door.x+i*(door.y-rr), c.y+O.y+v.y*tt); float m=smoothstep(-px,px,inside(a)-.2)*smoothstep(0.,px*2.,door.y+shut-rr);
       if(m>leaf){ leaf=m; wood=B(a)*(1.-(open>0.?.5:.38)*abs(sn)); } }
     if(open>0.){ col=mix(col,wood,way); see=min(see,1.-way*(1.-leaf)); }
     else { see=min(see,1.-way); col=mix(col,wood,leaf); see=max(see,leaf); } }

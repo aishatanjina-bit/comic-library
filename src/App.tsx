@@ -175,7 +175,7 @@ export default function App() {
   /** The outside is one photograph from the garden to the doorstep; the hall is only drawn once its doors open. */
   const arrived = useCallback(() => setArriving(false), [])
   useEffect(() => { if (ready && screen === 'gate' && phase === 'shelf') hall.current?.pause(true) }, [ready, screen, phase])
-  const enter = () => { if (live.current.screen !== 'gate') return; live.current.screen = 'entering'; setScreen('entering'); const h = hall.current!; h.pause(false); if (h.calm || !front.current.live) { h.place({ at: 'walk' }); setScreen('walk') } else { h.go({ at: 'entering' }) } }
+  const enter = () => { if (live.current.screen !== 'gate') return; live.current.screen = 'entering'; setScreen('entering'); const h = hall.current!; h.pause(false); const t0 = performance.now(), go = () => { if (live.current.screen !== 'entering') return; if (!h.calm && front.current.live) h.go({ at: 'entering' }); else if (!h.calm && !front.current.flat && performance.now() - t0 < 4000) setTimeout(go, 60); /* the doors must be there to be seen */ else { h.place({ at: 'walk' }); setScreen('walk') } }; go() }
   const open = (page = 0) => { setPhase('reading'); stage.current?.open(); if (page > 1) setTimeout(() => { if (live.current.phase === 'reading') stage.current?.toPage(page) }, hall.current?.calm ? 200 : 1500) }
   const full = async () => {
     const v = !bare; setBare(v); stage.current?.setBare(v)
