@@ -84,4 +84,10 @@ Run `supabase/update-4.sql` once. Until then the four long tables say that they 
 | People, comic and brass card in the hall | `src/group/tables.ts` |
 | "is writing", at long tables and in private talks | `src/live/writing.ts` |
 
+### Hosts
+
+Run `supabase/update-5.sql` once, after `update-4.sql`. Until then anybody sits down where there is a free seat, as before.
+
+Whoever sits down first is the host. A new table is private: visitors ask, or are invited. The host can open it to everyone, answer, remove, name a co-host, hand the table on, and end the reading or the whole session. If the host leaves, closes the page or loses the connection, the co-host takes over, else whoever has sat there longest. Questions are rows in `group_requests` that only the asker and the host can read; every rule is checked in the database (`20261230000010_group_hosts.sql`). Screens: `src/group/Host.tsx`. Accounts have no usernames, so the name after the @ is made from the display name and a number that belongs to the visitor (`handleOf`).
+
 What is said at a long table is kept while somebody sits there and deleted when the last reader leaves. Only those at the table can read it.

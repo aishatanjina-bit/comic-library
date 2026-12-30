@@ -11,6 +11,8 @@ export const whoIs = () => me
 export const hashOf = (id: string) => { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); return h >>> 0 }
 /** What to call somebody. People who gave no name are told apart by a number of their own. */
 export const called = (id: string, name?: string | null) => name && name !== 'A reader' ? name : id ? `Guest ${100 + hashOf(id) % 900}` : 'A reader'
+/** A short name that nobody else is likely to have, so that two people called Asha can be told apart. */
+export const handleOf = (id: string, name?: string | null) => '@' + (called(id, name).startsWith('Guest ') ? 'guest' : (name ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '').slice(0, 14) || 'reader') + (100 + hashOf(id) % 900)
 export const useMe = () => useSyncExternalStore(f => { subs.add(f); void arrive(); return () => { subs.delete(f) } }, () => me)
 /** Told once now, and again whenever a different person signs in. */
 export function onIdentity(f: (m: Me) => void) { watchers.add(f); void arrive().then(() => { if (me.uid) f(me) }); return () => { watchers.delete(f) } }
