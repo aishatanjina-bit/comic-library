@@ -19,12 +19,15 @@ import { Cafe } from '../cafe/cafe'
 import { BAR_Z, COUNTER, PICKUP, SEATS, WALLX } from '../cafe/plan'
 import type { Series } from '../library/stock'
 
+import { rest, which, type Doorway } from '../arrival/scene'
+/** Height of the front doorway, and where its doors hang. */
+const ARCH = 5.2, LEAF = -0.3
 export type View = { at: 'gate' } | { at: 'entering' } | { at: 'exiting' } | { at: 'walk' } | { at: 'shelf'; floor: number; bay: number } | { at: 'table'; table: number; join: boolean } | { at: 'cafe'; spot: string }
 export type Way = 'auto' | 'stairs' | 'lift'
 export interface Rect { x: number; y: number; h: number }
 export interface Spot { floor: number; x: number; z: number; yaw: number }
 interface Callbacks {
-  onHoverBook(id: string | null): void; onPickBook(id: string): void; onVolume(v: (Rect & { s: Series; vol: number }) | null, pick: boolean): void; onEntered(): void; onSwipe(dir: number): void; onBack(): void; onExited(): void; onPickTable(i: number): void; onTables(spots: TableSpot[]): void
+  onHoverBook(id: string | null): void; onPickBook(id: string): void; onVolume(v: (Rect & { s: Series; vol: number }) | null, pick: boolean): void; onEntered(): void; onSwipe(dir: number): void; onBack(): void; onExited(): void; /** Where the doorway is while you pass it, and how far its doors are open. */ onDoor?(at: Doorway | null, open: number): void; onPickTable(i: number): void; onTables(spots: TableSpot[]): void
   onBay(floor: number, bay: number): void; onPoster(id: string): void; onLift(): void; onStairs(dir: number): void; onPlace(p: string): void; onTrip(what: Trip | null): void; onSpot(s: Spot): void; onNear(dept: string | null, bay: number): void; onHint(t: string): void
 }
 export interface Trip { floor: number; by: 'walk' | 'stairs' | 'lift' }
@@ -96,7 +99,8 @@ export class HallStage {
       if (v.spot === 'watch') return tall ? from(WALLX - 3.1, 1.66, BAR_Z - 0.75, WALLX - 0.62, 1.12, BAR_Z + 0.3) : from(WALLX - 2.72, 1.62, BAR_Z - 0.85, WALLX - 0.62, 1.16, BAR_Z + 0.36); if (v.spot === 'cup') return from(PICKUP[0] - 1.2, 1.62, PICKUP[2] - 0.1, PICKUP[0] + 0.15, tall ? 1.16 : 1.26, PICKUP[2]); if (v.spot === 'watch-tea') return from(WALLX - 2.9, 1.66, BAR_Z - 0.2, WALLX - 0.62, tall ? 1.12 : 1.16, BAR_Z + (tall ? 0.95 : 0.8)); return from(tall ? COUNTER.x - 0.5 : COUNTER.x, 1.66, COUNTER.z, WALLX, tall ? 1.5 : 1.36, COUNTER.z - 0.05)
     }
     if (v.at === 'walk') return { floor: this.floor, x: this.pos.x, y: FY[this.floor] + EYE, z: this.pos.z, yaw: this.yawTo, pitch: this.pitchTo }
-    const d = Math.max(8.4, 4.1 / (Math.tan((tall ? 62 : 48) * Math.PI / 360) * a)); return tall ? { floor: 0, x: 0, y: 2, z: Math.min(d + 1, 14.5), yaw: 0, pitch: 0.03 } : { floor: 0, x: 0, y: 1.75, z: 13.6, yaw: 0, pitch: 0.075 }
+    // before the doors, exactly where the photograph of the outside was taken from
+    const p = which(a), t = rest(p, a, 1), f = 0.5 / Math.tan((tall ? 62 : 48) * Math.PI / 360), D = ARCH * f / (t.foot - t.top), y = (p.door.foot - p.c[1]) * ARCH / (p.door.foot - p.door.top); return { floor: 0, x: 0, y, z: D + LEAF, yaw: 0, pitch: Math.atan((t.foot - 0.5) / f) - Math.atan(y / D) }
   }
   static START = { floor: 0, x: 0, z: -2.6, yaw: 0, pitch: 0.1 }
   /** Just arrived on somebody's toes: take a step to a free place, looking the same way. */
@@ -113,7 +117,9 @@ export class HallStage {
   /** Look somewhere else without leaving the café. */
   cafeSpot(spot: string) { if (this.view.at === 'cafe' && !this.trip) this.view = this.dest = { at: 'cafe', spot } }
   private browse(v: View) { if (v.at === 'shelf') this.hall.grand.show(v.floor, v.bay) }
-  private openHall() { this.hall.doors.forEach((d, i) => d.rotation.y = (i ? 1 : -1) * -1.75); this.hall.grand.detail(this.floor) }
+  /** The hall's own door leaves; on the way through, the doors are those of the photograph. */
+  private leaves(on: boolean) { this.hall.doors.forEach((d, i) => { d.visible = on; d.rotation.y = (i ? 1 : -1) * -1.75 }) }
+  private openHall() { this.leaves(true); this.hall.grand.detail(this.floor) }
   /** Go to a view, on foot, by the stairs or by lift. */
   go(v: View, by: Way = 'auto', at?: { floor: number; x: number; z: number; yaw: number; pitch?: number }) {
     this.hideDesk() // nobody walks anywhere while sitting at the desk
@@ -153,8 +159,8 @@ export class HallStage {
     let half = false; st(1.3 + n * 1.5, t => { const e = ease(t) * 0.5 + t * t * (3 - 2 * t) * 0.5, y = y0 + (y1 - y0) * e; lift.set(y, 0, -1); this.pos.y = y + EYE + Math.sin(this.time * 21) * 0.0015; let at = 0; for (let i = 0; i < 3; i++) if (y >= FY[i]) at = i + clamp((y - FY[i]) / (FY[i + 1] - FY[i]), 0, 1); lift.show(at, to); if (!half && t > 0.55) { half = true; this.setFloor(to) } }, [P, 0.06])
     st(1.1, t => { this.pos.y = y1 + EYE; lift.set(y1, t, to) }, [P, 0], () => { lift.show(to, -1); this.setFloor(to) }); st(1.4, t => { this.pos.lerpVectors(b, a, ease(t)); this.pos.y = y1 + EYE; lift.lamp.intensity = 1.9 * (1 - t) }, [P, 0]); this.steps.push({ dur: 0.01, run: () => { lift.shut = true }, look: () => null })
   }
-  /** The doorway of the entrance on the screen, in CSS pixels: middle, half the distance between the outer columns, half the doors, their foot, the underside of the beam. */
-  doorway() { const c = this.camera, r = this.renderer.domElement, w = r.clientWidth, h = r.clientHeight, at = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(c); return [(v.x + 1) / 2 * w, (1 - v.y) / 2 * h] }; c.updateMatrixWorld(); const m = at(0, 0, 0.1), o = at(4.02, 3, 0.62), d = at(1.65, 1.5, 0.1), b = at(0, 6.04, 0.9); return { x: m[0], col: o[0] - m[0], half: d[0] - m[0], foot: m[1], beam: b[1] } }
+  /** The doorway on the screen, in CSS pixels, seen from here or from before the doors; null once it is beside or behind you. */
+  doorway(here = false): Doorway | null { const c = this.camera; if (!here) { const p = this.pose({ at: 'gate' }); c.position.set(p.x, p.y, p.z); c.rotation.set(p.pitch, 0, 0, 'YXZ'); c.updateMatrixWorld() } if (c.position.z < LEAF + 1.25) return null; const at = (y: number) => { const v = new THREE.Vector3(0, y, LEAF).project(c); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h] }, a = at(0), b = at(ARCH); return { x: a[0], foot: a[1], top: b[1] } }
   pause(p: boolean) { this.paused = p; if (!p) this.last = performance.now() }
   seat(list: Session[]) { this.tables.set(list) }
   /** Lift the comic somebody searched for off the shelf and light it. */
@@ -194,16 +200,16 @@ export class HallStage {
     const H = this.hall, v = this.view; this.time += dt
     if (this.atDesk) { this.par.lerp(this.mouse, 1 - Math.exp(-dt * 3)); this.desk!.update(dt, this.par.x, this.par.y); this.draw(); return }
     if (v.at === 'gate' || v.at === 'entering' || v.at === 'exiting') {
-      const out = v.at === 'exiting', e = v.at === 'entering' ? (this.enterT += dt) : out ? (this.enterT = Math.max(0, this.enterT - dt * 1.7)) : 0; H.doors.forEach((d, i) => { d.rotation.y = (i ? 1 : -1) * -(smooth(0.35, 4.6, e) * 1.78) })
+      const out = v.at === 'exiting', e = v.at === 'entering' ? (this.enterT += dt * 0.85) : out ? (this.enterT = Math.max(0, this.enterT - dt * 1.45)) : 0; this.leaves(false)
       const g = this.pose({ at: 'gate' }), S = this.door
-      if (e || out) { const m = smooth(0.6, 7.2, e), F = out && this.leaveFrom ? this.leaveFrom : [V(S.x, EYE, S.z), S.yaw, S.pitch] as [THREE.Vector3, number, number]; this.pos.lerpVectors(V(g.x, g.y, g.z), F[0], m); this.pos.y += Math.sin(e * 5.2) * 0.012 * (1 - m); this.yaw = this.yawTo = near(0, F[1]) * m; const look = Math.sin(smooth(3.4, 7.2, e) * Math.PI) * (out ? 0 : 0.28); this.pitch = this.pitchTo = g.pitch + (F[2] - g.pitch) * m + look
+      if (e || out) { const m = smooth(0.6, 7.2, e), F = out && this.leaveFrom ? this.leaveFrom : [V(S.x, EYE, S.z), S.yaw, S.pitch] as [THREE.Vector3, number, number]; this.pos.lerpVectors(V(g.x, g.y, g.z), F[0], m); this.pos.x = F[0].x * smooth(4.9, 7.2, e); /* straight through the doors, and only then to a free place */ this.pos.y += Math.sin(e * 5.2) * 0.012 * (1 - m); this.yaw = this.yawTo = near(0, F[1]) * smooth(5.3, 7.2, e); const look = Math.sin(smooth(3.4, 7.2, e) * Math.PI) * (out ? 0 : 0.28); this.pitch = this.pitchTo = g.pitch + (F[2] - g.pitch) * m + look
         if (e > 4 && !out) H.grand.detail(0); if (out && e <= 0) { this.place({ at: 'gate' }); this.cb.onExited(); return } if (!out && e > 7.2) { this.view = this.dest = { at: 'walk' }; this.floor = 0; this.pitchTo = this.pitch; this.openHall(); this.cb.onEntered(); this.say() } }
     } else if (this.trip) this.travel(dt)
     else if (v.at === 'walk') this.stroll(dt)
     else { const p = this.pose(v), k = 1 - Math.exp(-dt * 4); this.pos.lerp(V(p.x, p.y, p.z), k); this.yawTo = p.yaw; this.pitchTo = p.pitch }
     if (this.indoors(v)) { const r = 1 - Math.exp(-dt * (this.trip ? 3 : 9)); this.yaw += near(this.yaw, this.yawTo) * r; this.pitch += (this.pitchTo - this.pitch) * r }
     this.lens(dt); this.lights(dt); this.par.lerp(this.mouse, 1 - Math.exp(-dt * 3)); this.tables.update(this.time, dt, v.at === 'table' ? v.table : -1)
-    const amp = this.calm || this.trip ? 0 : v.at === 'walk' ? 0 : v.at === 'gate' ? 0.045 : 0.05, c = this.camera; c.position.copy(this.pos); c.rotation.set(this.pitch - this.par.y * amp * 0.6, this.yaw - this.par.x * amp, 0, 'YXZ'); c.updateMatrixWorld(); this.cafe?.update(dt, c, this.floor, v.at === 'shelf' && !this.trip, !this.indoors(v))
+    const amp = this.calm || this.trip ? 0 : v.at === 'walk' ? 0 : v.at === 'gate' || v.at === 'entering' || v.at === 'exiting' ? 0 : 0.05, c = this.camera; c.position.copy(this.pos); c.rotation.set(this.pitch - this.par.y * amp * 0.6, this.yaw - this.par.x * amp, 0, 'YXZ'); c.updateMatrixWorld(); if (v.at === 'entering' || v.at === 'exiting') this.cb.onDoor?.(this.doorway(true), smooth(0.2, 4.2, this.enterT) * 1.5); this.cafe?.update(dt, c, this.floor, v.at === 'shelf' && !this.trip, !this.indoors(v))
     this.visitors?.update(dt, this.floor, this.pos); if (this.crowd) { this.crowd.update(dt, this.pos); this.cafe?.company(this.cups, id => this.crowd!.hand(id) ?? this.tables.cupOf(id)); this.onPeople?.(v.at === 'walk' && !this.trip ? this.crowd.tags(this.camera, this.w, this.h) : []) } if (v.at === 'walk') this.spots(); for (const l of H.grand.lifts) if (l.shut) { l.set(l.y, Math.max(0, l.open - dt * 0.9), this.floor); if (l.open <= 0) l.shut = false }
     for (const b of H.grand.books) { const on = b.id === this.hoverBook ? 1 : b.id === this.found ? 0.8 : 0, p = b.mesh.userData.base as THREE.Vector3; if (!on && b.lift < 0.001 && !b.face.emissiveIntensity) continue; b.lift += (on - b.lift) * (1 - Math.exp(-dt * 10)); b.mesh.position.set(p.x, p.y + b.lift * 0.012, p.z + b.lift * 0.1); b.mesh.rotation.x = -0.12 + b.lift * 0.09; const glow = b.id === this.found ? 0.32 + 0.16 * Math.sin(this.time * 2.6) : on * 0.16; if (!b.face.emissiveMap) { b.face.emissive.set('#ffffff') } b.face.emissiveMap = b.face.map; b.face.emissiveIntensity = glow > 0.001 || b.lift > 0.01 ? b.face.emissiveIntensity + (glow - b.face.emissiveIntensity) * (1 - Math.exp(-dt * 8)) : 0 }
     H.grand.tick(dt, this.spine, this.standing);

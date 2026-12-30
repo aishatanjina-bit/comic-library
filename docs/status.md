@@ -54,14 +54,15 @@ One browser is one visitor, however many tabs are open. To meet yourself, use a 
 
 The files are part of the website, not of Supabase Storage: its bucket takes pictures up to 8 MB from creators. Until `update-3.sql` has run, a published comic can be read, but its place is not kept and it cannot be chosen at a reading table.
 
-## The way up to the library
+## The outside of the library
 
-The first screen is a photograph of the outside (made with ChatGPT by the site's owner), laid out in depth so that the eye can walk up the path; the doors of the photograph end exactly where the 3D entrance shows its own.
+The first screen is a photograph of the outside (made with ChatGPT by the site's owner), laid out in depth so that the eye can walk up the path. It stops before the steps, where the title and "Enter the library" stand. Pressing it opens the doors of the photograph; the hall behind them is the real 3D hall, and its camera leads: every frame the photograph is placed so that its doorway lies on the doorway of the hall. Leaving is the same way back. The old 3D front (`src/three/entrance.ts`) still forms the inside of the doorway but is not seen from outside.
 
 | What | Where |
 |---|---|
-| Depths, the walk and the shader | `src/arrival/scene.ts` (runs in `worker.ts`, so it stays smooth while the library loads) |
+| Depths, the walk, the doors and the shader | `src/arrival/scene.ts` (runs in `worker.ts`, so it stays smooth while the library loads) |
 | The screen: first picture, loading percentage, "Go to the entrance" | `src/arrival/Arrival.tsx` |
+| Where the doorway is on the screen | `HallStage.doorway()` |
 | Pictures: `-first` as taken, `-front` trees, lamps, benches, sign, `-back` what is behind them, `-mask`, `path` | `public/arrival` |
 
-Not shown when the address leads to a shelf, floor, table, the café or a page (`#...`), nor when leaving the hall. With reduced motion it is a still picture.
+Not shown when the address leads to a shelf, floor, table, the café or a page (`#...`). With reduced motion it is a still picture and you are inside at once.

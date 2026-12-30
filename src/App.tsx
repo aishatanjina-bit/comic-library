@@ -4,7 +4,7 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { HallStage, type Spot, type TableSpot, type Trip, type View } from './three/HallStage'
 import { BookStage } from './three/BookStage'
 import { BOOKS, leavesOf, pagesOf, type Book } from './data/books'
-import { Arrival } from './arrival/Arrival'
+import { Arrival, type Front } from './arrival/Arrival'
 import { AboutComic } from './library/About'
 import { DEPARTMENTS, FLOORS, bayInfo, entryOf, inDept, onBay, shelfCode, type Entry, type Query } from './library/catalogue'
 import { PLACES, WALL, ZB, canStand } from './library/plan'
@@ -81,11 +81,13 @@ export default function App() {
     move({ at: 'walk' }, p.x === WALL ? { floor: 0, x: WALL - 4, z: p.z, yaw: -Math.PI / 2, pitch: 0.03 } : id === 'tables' ? { floor: 0, x: 0, z: -11, yaw: 0, pitch: -0.05 } : { floor: 0, x: p.x * 0.7, z: p.z + 3.1, yaw: Math.atan2(-(p.x * 0.3), 3.1), pitch: -0.06 })
   }, [goTable, goCafe, move])
   /** Out through the front doors, from anywhere. The chair, the reading, the cup and my place in the hall are all given up; the page stays. */
-  const [veil, setVeil] = useState(false)
+  const [veil, setVeil] = useState(false), front = useRef<Front>({ live: false, door: () => { } })
   const leaveLibrary = useCallback(() => {
     const h = hall.current; if (!h || live.current.phase !== 'shelf' || !['walk', 'shelf', 'table', 'cafe'].includes(live.current.screen)) return
     depart(); const c = h.cafe.status; if (c.stage !== 'open') advance(c.order, 'cancelled'); h.cafe.clear(); setSheet(null); setFind(null); setNear(null); setHint(''); setVol(null); h.point(null); library.set({ inside: false, area: '' }); mark('')
-    if (h.calm || h.brisk) { h.go({ at: 'gate' }); setScreen('gate'); return } const w = h.where, out = () => { h.go({ at: 'exiting' }) }; setScreen('entering')
+    if (h.calm || h.brisk) { h.go({ at: 'gate' }); setScreen('gate'); return } const w = h.where; setScreen('entering')
+    // the outside has to be there before anyone steps out into it; if it cannot come, the doors close at once
+    const since = performance.now(), out = () => { if (front.current.live) return h.go({ at: 'exiting' }); if (performance.now() - since < 6000) { setTimeout(out, 60); return } setVeil(true); setTimeout(() => { h.go({ at: 'gate' }); setScreen('gate'); setVeil(false) }, 420) }
     if (w.floor === 0 && w.z > -9 && Math.abs(w.x) < 3 && !h.moving) out(); else { setVeil(true); setTimeout(() => { h.place({ at: 'walk' }); out(); setVeil(false) }, 420) }
   }, [])
   /** One step back: from a shelf or table to the aisle, from the hall to the front doors. */
@@ -135,7 +137,7 @@ export default function App() {
       await fontsReady; if (off) return
       try {
         const st = new BookStage(bookRef.current!, { onPages: setSheets, onZoom: setZoom, onTurn: (n, s) => { setTurned(n); setSide(s); if (hosting.current && room().mine?.turned !== n) change({ turned: n }) }, onClosed: () => { hall.current?.hideDesk(); hall.current?.pause(false); hall.current?.takeOut(null); hall.current?.lend(false); setVol(null); setCopy(null); setPhase('shelf'); setBook(null) } }); stage.current = st
-        const h = new HallStage(hallRef.current!, { onHoverBook: setHoverB, onVolume: (v, pick) => { setVol(v); if (v && pick) takeVolume(v) }, onPickBook: pick, onEntered: () => setScreen('walk'), onPickTable: goTable, onTables: l => spots.current?.(l), onBack: goBack, onExited: () => setScreen('gate'), onSwipe: d => live.current.screen === 'table' ? goTable(live.current.table + d) : stepBay(d), onBay: goBay, onPoster: poster, onLift: () => setSheet('lift'), onStairs: d => goFloor(Math.min(3, Math.max(0, h.floor + d)), 'stairs'), onPlace: p => p === 'directory' ? setSheet('map') : p === 'cafe' || p.startsWith('seat:') ? goPlace(p) : search(), onTrip, onSpot: setSpot, onNear: (dept, bay) => setNear(dept ? { dept, bay } : null), onHint: setHint }); hall.current = h; if (online) h.arrival = (f, x, z) => library.room(f, x, z, (x, z) => canStand(f, x, z)); h.pace = live.current.pref.pace; h.brisk = live.current.pref.brisk
+        const h = new HallStage(hallRef.current!, { onHoverBook: setHoverB, onVolume: (v, pick) => { setVol(v); if (v && pick) takeVolume(v) }, onPickBook: pick, onEntered: () => setScreen('walk'), onPickTable: goTable, onTables: l => spots.current?.(l), onBack: goBack, onExited: () => setScreen('gate'), onDoor: (at, open) => front.current.door(at, open), onSwipe: d => live.current.screen === 'table' ? goTable(live.current.table + d) : stepBay(d), onBay: goBay, onPoster: poster, onLift: () => setSheet('lift'), onStairs: d => goFloor(Math.min(3, Math.max(0, h.floor + d)), 'stairs'), onPlace: p => p === 'directory' ? setSheet('map') : p === 'cafe' || p.startsWith('seat:') ? goPlace(p) : search(), onTrip, onSpot: setSpot, onNear: (dept, bay) => setNear(dept ? { dept, bay } : null), onHint: setHint }); hall.current = h; if (online) h.arrival = (f, x, z) => library.room(f, x, z, (x, z) => canStand(f, x, z)); h.pace = live.current.pref.pace; h.brisk = live.current.pref.brisk
         const { screen: sc, shelf: q, table: tb } = live.current, start: View = sc === 'shelf' ? { at: 'shelf', ...q } : sc === 'table' ? { at: 'table', table: tb, join: false } : sc === 'cafe' ? { at: 'cafe', spot: 'counter' } : { at: 'gate' }
         await h.init(n => setLoad(Math.min(n, 0.99)), start); if (sc === 'walk') h.place({ at: 'walk' }, landing(hashFloor() ?? 0)); let was: Status = IDLE_STATUS; h.cafe.onStatus = s => { setCafe({ ...s }); if (s.stage !== was.stage || s.drink !== was.drink) { if (s.stage === 'making') h.cafeSpot(s.drink === 'tea' ? 'watch-tea' : 'watch'); else if (s.stage === 'ready') h.cafeSpot('cup') } if (s.stage === 'making' && s.step && s.step !== 'Coming right up') advance(s.order, 'preparing'); if (s.stage === 'ready') advance(s.order, 'ready'); if (s.stage === 'open' && s.cup !== 'none') { advance(s.order, 'completed'); if (was.stage === 'ready' && !s.seat) h.cafeSpot('counter') } was = { ...s } }; h.cafe.restore(); setLoad(1); (window as unknown as { library: unknown }).library = { hall: h, stage: st, people: library }
       } catch (e) { console.error(e); setFailed(true) }
@@ -156,11 +158,11 @@ export default function App() {
   useEffect(() => { stage.current?.setBeside(wide ? 440 : 0) }, [wide, phase]); useEffect(() => { if (phase !== 'reading') setJournal(null) }, [phase])
   // a page chosen in My Notes: come in if need be, take the book and leaf to the place
   useEffect(() => { if (!ready) return; const f = () => { const w = wanted(), b = w && BOOKS.find(q => q.id === w.id), h = hall.current; if (!w || !b || !h) return; setTimeout(() => { if (live.current.phase !== 'shelf') return; if (live.current.screen === 'gate') { setArriving(false); h.place({ at: 'walk' }); setScreen('walk') } h.pause(false); origin.current = offstage; hold(b, offstage(), true); setTimeout(() => { if (live.current.phase !== 'reading') return; if (w.page) stage.current?.toPage(w.page); setJournal(w.note) }, h.calm ? 400 : 2300) }, 350) }; f(); return onAsked(f) }, [ready, hold])
-  useEffect(() => { if (ready && arriving) hall.current?.pause(true) }, [ready, arriving])
-  const wake = useCallback(() => hall.current?.pause(false), []), arrived = useCallback(() => { hall.current?.pause(false); setArriving(false) }, [])
-  /** Where the doorway of the entrance stands on the screen, for the photograph to meet it. */
+  /** The outside is one photograph from the garden to the doorstep; the hall is only drawn once its doors open. */
+  const arrived = useCallback(() => setArriving(false), [])
+  useEffect(() => { if (ready && screen === 'gate' && phase === 'shelf') hall.current?.pause(true) }, [ready, screen, phase])
   const doorway = useCallback(() => hall.current?.doorway() ?? null, [])
-  const enter = () => { setScreen('entering'); const h = hall.current!; if (h.calm) { h.place({ at: 'walk' }); setScreen('walk') } else h.go({ at: 'entering' }) }
+  const enter = () => { setScreen('entering'); const h = hall.current!; h.pause(false); if (h.calm || !front.current.live) { h.place({ at: 'walk' }); setScreen('walk') } else h.go({ at: 'entering' }) }
   const open = (page = 0) => { setPhase('reading'); stage.current?.open(); if (page > 1) setTimeout(() => { if (live.current.phase === 'reading') stage.current?.toPage(page) }, hall.current?.calm ? 200 : 1500) }
   const full = async () => {
     const v = !bare; setBare(v); stage.current?.setBare(v)
@@ -204,7 +206,7 @@ export default function App() {
         <motion.div className="pointer-events-none absolute inset-0 bg-ink" initial={false} animate={{ opacity: ready && !veil ? 0 : 1 }} transition={{ duration: veil ? 0.35 : 1.6 }} />
 
         {/* the way up to it */}
-        <AnimatePresence>{arriving && <Arrival load={load} ready={ready} failed={failed} doorway={doorway} wake={wake} onDone={arrived} />}</AnimatePresence>
+        <AnimatePresence>{(screen === 'gate' || screen === 'entering') && <Arrival key="front" from={arriving ? 'garden' : screen === 'gate' ? 'doors' : 'inside'} load={load} ready={ready} failed={failed} doorway={doorway} front={front} onThere={arrived} />}</AnimatePresence>
 
         {/* entrance */}
         <AnimatePresence>
