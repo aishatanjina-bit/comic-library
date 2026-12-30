@@ -56,13 +56,18 @@ The files are part of the website, not of Supabase Storage: its bucket takes pic
 
 ## The outside of the library
 
-The first screen is a photograph of the outside (made with ChatGPT by the site's owner), laid out in depth so that the eye can walk up the path. It stops before the steps, where the title and "Enter the library" stand. Pressing it opens the doors of the photograph; the hall behind them is the real 3D hall, and its camera leads: every frame the photograph is placed so that its doorway lies on the doorway of the hall. Leaving is the same way back. The old 3D front (`src/three/entrance.ts`) still forms the inside of the doorway but is not seen from outside.
+The first screen is a photograph of the outside (made with ChatGPT by the site's owner), laid out in depth so that the eye can walk up the path. It stops before the steps, where the title and "Enter the library" stand.
+
+**Going in** (12.6 s, "Skip" at any moment): the photographed doors open inwards, the camera walks through them, looks up, and the doors close behind you. **Going out** (about 16 s): on foot to the doors, they swing out into the garden, down the path, and a slow look back while they close. One camera leads both, in the metres of the hall (`HallStage.comeIn`, `goOut`); the photograph is drawn from the same place, so the hall is always exactly behind its doorway.
+
+The garden seen from the doors has no photograph of its own: `garden.webp` is composed of the owner's photographs (path, hedges, lawn and leaves) and can be replaced by a real one with the path in the same place.
 
 | What | Where |
 |---|---|
 | Depths, the walk, the doors and the shader | `src/arrival/scene.ts` (runs in `worker.ts`, so it stays smooth while the library loads) |
 | The screen: first picture, loading percentage, "Go to the entrance" | `src/arrival/Arrival.tsx` |
-| Where the doorway is on the screen | `HallStage.doorway()` |
+| The garden, seen from the doors | `src/three/garden.ts` |
+| Doors, breeze and room tone | `src/arrival/sound.ts` |
 | Pictures: `-first` as taken, `-front` trees, lamps, benches, sign, `-back` what is behind them, `-mask`, `path` | `public/arrival` |
 
 Not shown when the address leads to a shelf, floor, table, the café or a page (`#...`). With reduced motion it is a still picture and you are inside at once.
