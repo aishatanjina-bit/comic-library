@@ -67,7 +67,21 @@ The garden seen from the doors has no photograph of its own: `garden.webp` is co
 | Depths, the walk, the doors and the shader | `src/arrival/scene.ts` (runs in `worker.ts`, so it stays smooth while the library loads) |
 | The screen: first picture, loading percentage, "Go to the entrance" | `src/arrival/Arrival.tsx` |
 | The garden, seen from the doors | `src/three/garden.ts` |
-| Doors, breeze and room tone | `src/arrival/sound.ts` |
+| The way out is the way in, backwards; both silent | `doorway` in `src/three/HallStage.ts` |
 | Pictures: `-first` as taken, `-front` trees, lamps, benches, sign, `-back` what is behind them, `-mask`, `path` | `public/arrival` |
 
 Not shown when the address leads to a shelf, floor, table, the café or a page (`#...`). With reduced motion it is a still picture and you are inside at once.
+
+## Reading together at the long tables
+
+Run `supabase/update-4.sql` once. Until then the four long tables say that they are not open for group reading, and nothing else changes.
+
+| What | Where |
+|---|---|
+| Up to six chairs, one comic, one page turner, one conversation; everything decided by the database | `20261230000009_reading_groups.sql` |
+| Chairs, heartbeat, leaving, messages | `src/group/store.ts` |
+| Screens at the table | `src/group/GroupRoom.tsx` |
+| People, comic and brass card in the hall | `src/group/tables.ts` |
+| "is writing", at long tables and in private talks | `src/live/writing.ts` |
+
+What is said at a long table is kept while somebody sits there and deleted when the last reader leaves. Only those at the table can read it.

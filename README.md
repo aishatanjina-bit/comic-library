@@ -48,7 +48,6 @@ Silhouettes used in the cover pictures come from game-icons.net by Lorc, Delapou
 
 The woods, marbles, plaster, stone and leather, the furniture and objects in `public/models/`, and the daylight outside the doors
 come from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com). All of it is CC0 (public domain).
-The front doors were recorded by [Kenney](https://kenney.nl), the quiet of the hall by leonelmail on Freesound (both CC0).
 `tools/photo_textures.py` grades and tiles the surfaces; `tools/models.mjs` shrinks the models.
 
 ## Pictures inside the comics and people in the hall

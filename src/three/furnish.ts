@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { Mat, Parts } from './shell'
-import { BW, DESK, GRAND_TABLES, WALL, Z0, bayZ } from '../library/plan'
+import { BW, DESK, GRAND_TABLES, WALL, Z0, bayZ, groupSeat } from '../library/plan'
 import { place, stand } from './models'
 import { lit } from './light'
 /* Tables, desks and the things people leave on them. */
@@ -33,14 +33,14 @@ export function lampShades(parent: THREE.Object3D, at: [number, number, number, 
 
 /** Joinery at once; the photographed pieces walk in when they have arrived (`later`), so nobody waits outside for a vase. */
 export function furnish(g: THREE.Group, F: Parts, small: boolean) {
-  const b = soft(F), chairs: THREE.Matrix4[] = [], lamps: [number, number, number, number][] = [], jig = (i: number, k: number) => (Math.sin(i * 12.9898) * 43758.5453 % 1) * k; let n = 0
+  const b = soft(F), chairs: THREE.Matrix4[] = [], lamps: [number, number, number, number][] = []
   /* the four long tables */
-  for (const [x, z] of GRAND_TABLES) {
+  for (const [T, [x, z]] of GRAND_TABLES.entries()) {
     shade(g, x, z, 1.5, 4.4, 0.5, 0.7)
     b('table', 1.42, 0.042, 4.3, x, 0.745, z, 0.012); b('table', 1.36, 0.012, 4.24, x, 0.719, z, 0.004); for (const s of [-1, 1]) { b('table', 0.026, 0.1, 4.0, x + s * 0.6, 0.664, z, 0.003); b('table', 1.17, 0.1, 0.026, x, 0.664, z + s * 2.0, 0.003); b('brass', 0.006, 0.005, 4.0, x + s * 0.6165, 0.625, z, 0.002) }
     for (const s of [-1, 1]) for (const q of [-1.42, 0, 1.42]) { b('leather', 0.44, 0.003, 1.06, x + s * 0.42, 0.7672, z + q, 0.001); for (const [w, d, dx, dz] of [[0.43, 0.004, 0, 0.518], [0.43, 0.004, 0, -0.518], [0.004, 1.04, 0.208, 0], [0.004, 1.04, -0.208, 0]]) b('gold', w, 0.0012, d, x + s * 0.42 + dx, 0.7692, z + q + dz, 0.0004) }
     for (const s of [-1, 1]) for (const q of [-1, 0, 1]) leg(F, 'table', x + s * 0.6, z + q * 1.98, 0.72)
-    for (const s of [-1, 1]) for (const q of [-1.42, 0, 1.42]) { n++; chairs.push(place(x + s * (1.02 + Math.abs(jig(n, 0.14))), 0, z + q + jig(n + 7, 0.05), -s * Math.PI / 2 + jig(n + 3, 0.28))) }
+    for (let i = 0; i < 6; i++) { const c = groupSeat(T, i); chairs.push(place(c.x, 0, c.z, c.yaw)) }
     for (const q of [-1.42, 0, 1.42]) { readingLamp(F, x, 0.766, z + q, Math.PI / 2); lamps.push([x, 0.766, z + q, Math.PI / 2]) }
   }
   /* reception: panelled walnut with a marble counter, open to the staff side */

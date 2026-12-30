@@ -28,7 +28,7 @@ async function load(id: number): Promise<Kit> {
 export const loadPerson = (id: number) => { let k = kits.get(id); if (!k) { k = load(id); k.catch(() => kits.delete(id)); kits.set(id, k) } return k }
 
 const X = V(1, 0, 0), rx = (a: number) => Q().setFromAxisAngle(X, a), basis = (f: THREE.Vector3, side: THREE.Vector3) => { const F = f.clone().normalize(), N = F.clone().cross(side).normalize(), S = N.clone().cross(F); return new THREE.Matrix4().makeBasis(F, S, N) }
-export interface Reading { gaze: number; blink: number; breath: number; sway: number; turn: number; hands: [THREE.Vector3, THREE.Vector3] }
+export interface Reading { gaze: number; blink: number; breath: number; sway: number; turn: number; hands: [THREE.Vector3, THREE.Vector3]; /** Looking at somebody beside them, radians to their left. */ aside?: number }
 /** Where a cup is carried: metres from the ground between the feet, as the person sees it (their right is -x). */
 export const HOLD = V(-0.15, 1.2, 0.35)
 /** The right hand round a cup whose middle is at `p` (measured from the hips). */
@@ -82,8 +82,8 @@ export class Person {
   pose(r: Reading) {
     this.over.clear(); this.shift.clear(); const g = r.gaze, lean = 0.1 + r.breath * 0.012
     this.set('Root', Q()); this.set('Pelvis', rx(-0.06)); this.set('Spine', rx(0.02)); this.set('Spine1', rx(lean * 0.6)); this.set('Spine2', rx(lean + r.breath * 0.012))
-    const yaw = Q().setFromEuler(new THREE.Euler(0, r.sway * 0.12 + r.turn * 0.05, r.sway * 0.03)); this.set('Neck', rx(0.2 - g * 0.12).multiply(yaw)); this.set('Head', rx(0.37 - g * 0.33).premultiply(Q().setFromEuler(new THREE.Euler(0, r.sway * 0.2 + r.turn * 0.1, r.sway * 0.05))))
-    const head = 0.37 - g * 0.33, eye = rx(head + 0.27 * (1 - g) + 0.03).premultiply(Q().setFromEuler(new THREE.Euler(0, r.sway * 0.32, 0))); this.set('LEye', eye); this.set('REye', eye)
+    const A = r.aside ?? 0, yaw = Q().setFromEuler(new THREE.Euler(0, r.sway * 0.12 + r.turn * 0.05 + A * 0.42, r.sway * 0.03)); this.set('Neck', rx(0.2 - g * 0.12).premultiply(yaw)); this.set('Head', rx(0.37 - g * 0.33).premultiply(Q().setFromEuler(new THREE.Euler(0, r.sway * 0.2 + r.turn * 0.1 + A, r.sway * 0.05))))
+    const head = 0.37 - g * 0.33, eye = rx(head + 0.27 * (1 - g) + 0.03).premultiply(Q().setFromEuler(new THREE.Euler(0, r.sway * 0.32 + A * 1.12, 0))); this.set('LEye', eye); this.set('REye', eye)
     const lid = 0.0032 * (1 - g) + 0.0085 * r.blink; for (const s of ['L', 'R']) { this.move(s + 'EyeBlinkTop', V(0, -lid, 0.0004)); this.move(s + 'EyeBlinkBottom', V(0, 0.0012 * r.blink, 0)); this.move(s + 'MouthCorner', V(s === 'L' ? 0.0022 : -0.0022, 0.0034, -0.0004)); this.move(s + 'Cheek', V(0, 0.0012, 0.0006)); this.move(s + 'InnerEyebrow', V(0, 0.0022, 0)); this.move(s + 'OuterEyebrow', V(0, 0.0008, 0)) }
     for (const s of [1, -1]) { const k = s > 0 ? 'L_' : 'R_', q = this.aim(k + 'Thigh', k + 'Calf', V(s * 0.16, -0.05, 1), Q()); this.aim(k + 'Calf', k + 'Foot', V(s * 0.03, -1, 0.06), q); this.set(k + 'Foot', Q()) }
     this.solve(); for (const s of [1, -1] as const) this.arm(s, r.hands[s > 0 ? 0 : 1], s < 0 && r.turn > 0.02 ? V(0.55, 0.2, 0.8) : V(-s * 0.78, 0.42, 0.42), V(s * 0.45, 0.88, -0.1), s < 0 && r.turn > 0.02 ? 0.3 : 0.42); this.solve()

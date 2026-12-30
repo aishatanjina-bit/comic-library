@@ -2,3 +2,6 @@
 export const LOUNGE: [number, number, number][] = [[-4.1, -25.4, 0.32], [4.1, -25.4, -0.32], [-4.1, -30.4, 0.32], [4.1, -30.4, -0.32], [-4.1, -35.4, 0.32], [4.1, -35.4, -0.32]]
 export const GRAND_TABLES: [number, number][] = [[-3.9, -13.4], [3.9, -13.4], [-3.9, -19.2], [3.9, -19.2]]
 export const DESK = { x: -4.2, z: -7.4 }, BOARD = { x: 4.4, z: -7.4 }
+/** The six chairs of a long table: three on each side, pushed back a little by whoever sat there last. x, z, and the way the chair faces. */
+const jig = (i: number, k: number) => (Math.sin(i * 12.9898) * 43758.5453 % 1) * k
+export function groupSeat(table: number, seat: number): { x: number; z: number; yaw: number } { const [x, z] = GRAND_TABLES[table], s = seat < 3 ? -1 : 1, n = table * 6 + seat + 1; return { x: x + s * (1.02 + Math.abs(jig(n, 0.14))), z: z + (seat % 3 - 1) * 1.42 + jig(n + 7, 0.05), yaw: -s * Math.PI / 2 + jig(n + 3, 0.28) } }

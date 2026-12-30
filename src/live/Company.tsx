@@ -8,14 +8,15 @@ import { DRINKS } from '../cafe/prints'
 import { Profile } from './People'
 import { dress, fetchReader, readerOf, useLive } from './store'
 import type { Reader } from './types'
+import { useGroups } from '../group/store'
 /* The real people around you: puts them in the hall, and their names over their heads. */
 const coffee = (c: CupNote) => { const d = DRINKS[c.drink - 1]?.name.toLowerCase(), a = /^[aeiou]/.test(d ?? '') ? 'an' : 'a'; return !d ? '' : c.state === 'brew' ? `Ordered ${a} ${d}` : c.state === 'ready' ? `Collecting ${a} ${d}` : c.state === 'hold' ? `Has ${a} ${d}` : '' }
 export function Company({ hall, ready, screen, area, cup }: { hall: RefObject<HallStage | null>; ready: boolean; screen: string; area: string; cup: CupNote | null }) {
-  const L = useLive(), [people, setPeople] = useState<Visitor[]>([]), [who, setWho] = useState<Reader | null>(null), [twin, setTwin] = useState(false), el = useRef(new Map<string, HTMLButtonElement>()), seated = useRef(new Set<string>()), shut = useCallback(() => setWho(null), [])
-  seated.current = new Set(L.sessions.flatMap(s => [s.reader.id, s.guest?.id ?? '']))
+  const L = useLive(), circles = useGroups().groups, [people, setPeople] = useState<Visitor[]>([]), [who, setWho] = useState<Reader | null>(null), [twin, setTwin] = useState(false), el = useRef(new Map<string, HTMLButtonElement>()), seated = useRef(new Set<string>()), shut = useCallback(() => setWho(null), [])
+  seated.current = new Set(L.sessions.flatMap(s => [s.reader.id, s.guest?.id ?? '']).concat(circles.flatMap(g => g?.members.map(m => m.id) ?? [])))
   useEffect(() => { if (!twin) return; const t = setTimeout(() => setTwin(false), 14e3); return () => clearTimeout(t) }, [twin]); const told = useRef(false)
   useEffect(() => { const f = () => { if (library.twins && !told.current) { told.current = true; setTwin(true) } setPeople([...library.people.values()].filter(p => p.inside)) }; f(); return library.on(f) }, [])
-  useEffect(() => { if (ready) hall.current?.company(people.filter(p => !seated.current.has(p.id)), people) }, [people, L.sessions, ready, hall])
+  useEffect(() => { if (ready) hall.current?.company(people.filter(p => !seated.current.has(p.id)), people) }, [people, L.sessions, circles, ready, hall])
   const came = useRef(0), before = useRef(new Set<string>())
   useEffect(() => { if (!ready) return; const t = setInterval(() => { const h = hall.current; if (!h) return; const { inside, ...s } = h.stance; if (!inside) came.current = 0; else if (!came.current) { came.current = Date.now(); before.current = new Set(library.people.keys()) } // a guest who never chose a face takes one that nobody here has yet
     const m = whoIs(); if (inside && Date.now() - came.current < 8000 && m.guest && !m.name && Date.now() - m.since < 30 * 60e3) { const f = library.face(m.avatar, before.current); if (f !== m.avatar) dress(f) }

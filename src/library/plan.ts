@@ -1,8 +1,8 @@
 /* The building in numbers. Metres; the front doors are at z = 0 and the hall runs towards -z.
    Everything that needs to know where something is (geometry, walking, map, lifts) reads it here. */
 import { BLOCKS } from '../cafe/plan'
-import { BOARD, DESK, GRAND_TABLES, LOUNGE } from './lounge'
-export { BOARD, DESK, GRAND_TABLES, LOUNGE }
+import { BOARD, DESK, GRAND_TABLES, LOUNGE, groupSeat } from './lounge'
+export { BOARD, DESK, GRAND_TABLES, LOUNGE, groupSeat }
 export const FY: number[] = [0, 5.8, 10.8, 15.8], TOP = 20.6
 export const AX = 7, WALL = 12.2, FRONT = -0.8, Z0 = -3.2, BW = 4.6, ZB = Z0 - BW * 8 /* -40 */, ZS = -42.6, ZL = -47.6, ZE = -50.6
 export const COL = 7.28, LIFT_X = 9.6, EYE = 1.68

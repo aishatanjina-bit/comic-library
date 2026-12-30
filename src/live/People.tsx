@@ -9,10 +9,13 @@ import { STATUS, TABLES, statusOf, tableNo, type Reader, type Reaction, type Ses
 import { answer, askSeat, block, clearNote, dropSeat, endTalk, giveSeat, introduce, leaveSeat, openTalk, reactTo, sayHello, sendAway, setPrivacy, unblock, useLive, write, type Talk } from './store'
 import { Glyph, Portrait, REACTIONS } from './bits'
 import { online } from '../backend/client'
+import { useWriting } from './writing'
 /* Finding the other readers: who sits where, what they share, and a quiet way to say hello. */
 const bookOf = (id: string) => BOOKS.find(b => b.id === id)
 const EASE = [0.23, 1, 0.32, 1] as const
 export const where = (s: Session) => s.turned <= 0 ? 'At the cover' : (b => s.turned >= leavesOf(b) ? 'Finished' : `Page ${Math.min(pagesOf(b), Math.max(1, s.turned * 2 - 1))} of ${pagesOf(b)}`)(BOOKS.find(b => b.id === s.book))
+/** How many of the two chairs are taken. */
+export const pairOf = (s: Session | null) => `${s ? s.guest ? 2 : 1 : 0}/2`
 export const Dot = ({ st }: { st: TableStatus }) => <i className={`dot dot-${st}`} aria-hidden="true" />
 const Sample = () => <span className="sample">Sample reader</span>
 
@@ -29,12 +32,12 @@ export function SeatTags({ sessions, spots, onTable }: { sessions: Session[]; sp
   return <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.8 } }}>{TABLES.map((t, i) => {
     const s = sessions.find(q => q.table === i) ?? null, st = statusOf(s), b = s && !s.hush ? bookOf(s.book) : null, open = show === i && !!s
     return <button key={t} ref={e => { el.current[i] = e }} className="seat-tag" data-open={open} style={{ visibility: 'hidden', zIndex: open ? 7 : 6 }} onClick={() => onTable(i)} onPointerEnter={e => e.pointerType === 'mouse' && setOver(i)} onPointerLeave={() => setOver(-1)} onFocus={() => setOver(i)} onBlur={() => setOver(-1)}
-      aria-label={s ? `${tableNo(i)}. ${s.mine ? 'You' : s.reader.name}. ${STATUS[st]}. ${b ? `Reading ${b.title}` : 'The comic is not shared'}` : `${tableNo(i)}. ${STATUS.seat}`}>
+      aria-label={s ? `${tableNo(i)}. ${s.mine ? 'You' : s.reader.name}. ${STATUS[st]}. ${b ? `Reading ${b.title}` : 'The comic is not shared'}` : `${tableNo(i)}. ${pairOf(s)} seats taken. ${STATUS.seat}`}>
       {open && s ? <span className="seat-card">
         <Portrait avatar={s.reader.avatar} w={52} h={64} /><span className="min-w-0">
           <b>{s.mine ? 'You' : s.reader.name}</b><span className="seat-status"><Dot st={st} />{STATUS[st]}</span>
-          <span lang={b?.lang} className="seat-book">{b ? b.title : 'Comic not shared'}</span><small>{tableNo(i)}{s.reader.sample ? ', sample reader' : ''}</small></span>{b && <Cover b={b} className="seat-cover" />}</span>
-        : <span className="seat-mark"><Dot st={st} /><span>{STATUS[st]}</span></span>}
+          <span lang={b?.lang} className="seat-book">{b ? b.title : 'Comic not shared'}</span><small>{tableNo(i)}, {pairOf(s)}{s.reader.sample ? ', sample reader' : ''}</small></span>{b && <Cover b={b} className="seat-cover" />}</span>
+        : <span className="seat-mark"><Dot st={st} /><span>{STATUS[st]}, {pairOf(s)}</span></span>}
     </button>
   })}</motion.div>
 }
@@ -48,7 +51,7 @@ export function ReaderPanel({ s, onFollow, onBook, onProfile }: { s: Session; on
     <div className="min-w-0">
       <div className="reader-head"><Portrait avatar={s.reader.avatar} w={58} h={72} />{s.guest && <Portrait avatar={s.guest.avatar} w={58} h={72} className="reader-second" />}
         <div className="min-w-0"><h2 className="t-dept m-0 font-serif font-bold text-[#f3ead8] [overflow-wrap:anywhere]">{first}{s.guest && <span className="reader-and"> and {s.guest.id === 'me' ? 'you' : s.guest.name}</span>}</h2>
-          <p className="t-ui m-0 reader-line"><span className="seat-status"><Dot st={st} />{STATUS[st]}</span><span>{TABLES[s.table]}, {tableNo(s.table)}</span>{s.reader.sample && <Sample />}</p></div></div>
+          <p className="t-ui m-0 reader-line"><span className="seat-status"><Dot st={st} />{STATUS[st]}</span><span>{TABLES[s.table]}, {tableNo(s.table)}</span><span className="tabular-nums">{pairOf(s)} seats taken</span>{s.reader.sample && <Sample />}</p></div></div>
       <p className="t-body mt-2 mb-3">{b ? <><span lang={b.lang} className="font-semibold">{b.title}</span><br />{s.paused ? 'Taking a break' : where(s)}</> : 'This reader keeps the comic private.'}</p>
       <div className="reader-actions">
         {t && t.state !== 'declined' ? <button className="plaque t-ui" onClick={() => openTalk(t.id)}>{t.state === 'asked' ? 'Hello sent' : 'Open messages'}</button> : <button className="plaque t-ui" disabled={!canAsk} onClick={() => { clearNote(); setHello(true) }}>Say Hello</button>}
@@ -114,15 +117,16 @@ export function Callers({ quiet }: { quiet: boolean }) {
 }
 export function TalkPanel({ t, onProfile }: { t: Talk; onProfile(): void }) {
   const [, turn] = useState(0); useEffect(() => { const i = setInterval(() => turn(n => n + 1), 60e3); return () => clearInterval(i) }, []) // "today" ends at midnight
-  const [v, setV] = useState(''), end = useRef<HTMLDivElement>(null), n = t.msgs.length, box = useRef<HTMLInputElement>(null), open = t.state === 'open', L = useLive()
-  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [n, t.state]); useEffect(() => { if (open && matchMedia('(pointer: fine)').matches) box.current?.focus({ preventScroll: true }) }, [open])
+  const [v, setV] = useState(''), end = useRef<HTMLDivElement>(null), n = t.msgs.length, box = useRef<HTMLInputElement>(null), open = t.state === 'open', L = useLive(), [writing, tell] = useWriting(open && t.cid ? 'talk:' + t.cid : null)
+  useEffect(() => () => tell(false), [tell]); useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [n, t.state]); useEffect(() => { if (open && matchMedia('(pointer: fine)').matches) box.current?.focus({ preventScroll: true }) }, [open])
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); openTalk(null) } }; addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true) }, [])
   return <motion.aside className="talk" aria-label={`Messages with ${t.who.name}`} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0, transition: { duration: 0.35, ease: EASE } }} exit={{ opacity: 0, x: 16, transition: { duration: 0.18 } }}>
     <header><button className="talk-who" onClick={onProfile}><Portrait avatar={t.who.avatar} w={42} h={52} /><span className="min-w-0"><b>{t.who.name}</b><small>{t.who.sample ? 'Sample reader, replies are not live' : 'Only the two of you can read this'}</small></span></button><button className="talk-x" aria-label="Close messages" onClick={() => openTalk(null)}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></header>
     <div className="talk-log" role="log" aria-live="polite">{t.msgs.map(m => <div key={m.id} className={`msg ${m.me ? 'msg-me' : ''}`}><p>{m.text}</p>{m.at && <time dateTime={m.at} title={fullTime(m.at)}>{sentAt(m.at)}</time>}{m.me ? m.r && <span className="msg-r"><Glyph r={m.r} s={16} /><span className="sr-only">{t.who.name} reacted</span></span> : <span className="msg-rs" data-on={!!m.mineR}>{REACTIONS.map((r: Reaction) => <button key={r} aria-pressed={m.mineR === r} aria-label={`React: ${r}`} onClick={() => reactTo(t.id, m.id, r)}><Glyph r={r} s={16} /></button>)}</span>}</div>)}
       {t.state === 'asked' && <p className="talk-state">Waiting for {t.who.name} to say yes.</p>}{t.state === 'incoming' && <div className="talk-state"><p className="m-0">{t.who.name} would like to talk.</p><button className="mini" onClick={() => answer(t.id, true)}>Accept</button><button className="link t-ui" onClick={() => answer(t.id, false)}>Not now</button></div>}
       {t.state === 'declined' && <p className="talk-state">{t.who.name} would rather not talk now.</p>}{t.state === 'ended' && <p className="talk-state">This conversation has ended.</p>}{L.note && <p className="talk-state">{L.note}</p>}<div ref={end} /></div>
-    {open && <form onSubmit={e => { e.preventDefault(); void write(t.id, v); setV('') }}><label className="sr-only" htmlFor="talk-in">Message</label><input id="talk-in" ref={box} value={v} maxLength={280} placeholder="Write a message" autoComplete="off" onChange={e => setV(e.target.value)} /><button className="mini" disabled={!v.trim()}>Send</button></form>}
+    {open && <p className="writing" role="status">{writing.length > 0 && <>{t.who.name} is writing<i /><i /><i /></>}</p>}
+    {open && <form onSubmit={e => { e.preventDefault(); void write(t.id, v); setV(''); tell(false) }}><label className="sr-only" htmlFor="talk-in">Message</label><input id="talk-in" ref={box} value={v} maxLength={280} placeholder="Write a message" autoComplete="off" onChange={e => { setV(e.target.value); tell(!!e.target.value.trim()) }} /><button className="mini" disabled={!v.trim()}>Send</button></form>}
     <footer><button className="link t-ui" onClick={() => endTalk(t.id)}>{t.state === 'asked' ? 'Take it back' : 'End conversation'}</button><button className="link t-ui warn" onClick={() => block(t.who)}>Block</button></footer></motion.aside>
 }
 /** Both readers at one table, and how far they have come. */
