@@ -4,12 +4,12 @@ import { LEAF, OUTSIDE, PHOTOS, metre } from '../arrival/scene'
    It is drawn behind everything else in the hall, so it shows wherever the front doors are open. */
 const FAR = 25.5, p = PHOTOS.wide, M = metre(p)
 export class Garden {
-  mesh: THREE.Mesh; private u: Record<string, THREE.IUniform>; ready: Promise<void>
+  mesh: THREE.Mesh; /** The same garden where the hall stands: seen from outside, nothing of the hall shows beside the photographed front, only through its doorway. */ wall: THREE.Mesh; private u: Record<string, THREE.IUniform>; ready: Promise<void>
   constructor(url: string, small: boolean, aniso: number) {
     const L = new THREE.TextureLoader(), T = async (n: string, mips = true) => { const t = await L.loadAsync(`${url}${n}.webp?2`); t.flipY = false; t.wrapS = THREE.MirroredRepeatWrapping; t.generateMipmaps = mips; t.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; if (mips) t.anisotropy = Math.min(8, aniso); t.needsUpdate = true; return t }
-    const u: Record<string, THREE.IUniform> = this.u = { front: { value: null }, back: { value: null }, mask: { value: null }, hedge: { value: new THREE.Vector4(...p.hedge) }, z: { value: new THREE.Vector4(...p.z) }, size: { value: new THREE.Vector2(p.w, p.h) }, c: { value: new THREE.Vector2(...p.c) }, k: { value: p.k }, unit: { value: new THREE.Vector2(M, FAR) }, t: { value: 0 }, soft: { value: 0 }, bright: { value: 1 }, expo: { value: 1 } }
+    const u: Record<string, THREE.IUniform> = this.u = { front: { value: null }, back: { value: null }, mask: { value: null }, hedge: { value: new THREE.Vector4(...p.hedge) }, z: { value: new THREE.Vector4(...p.z) }, size: { value: new THREE.Vector2(p.w, p.h) }, c: { value: new THREE.Vector2(...p.c) }, k: { value: p.k }, unit: { value: new THREE.Vector2(M, FAR) }, t: { value: 0 }, soft: { value: 0 }, bright: { value: 1 }, expo: { value: 1 }, real: { value: 0 } }
     const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, glslVersion: THREE.GLSL3, uniforms: u,
-      vertexShader: `out vec3 dir; void main(){ vec4 w=modelMatrix*vec4(position,1.); dir=w.xyz-cameraPosition; vec4 q=projectionMatrix*viewMatrix*w; gl_Position=q.xyww; }`,
+      vertexShader: `out vec3 dir; uniform float real; void main(){ vec4 w=modelMatrix*vec4(position,1.); dir=w.xyz-cameraPosition; vec4 q=projectionMatrix*viewMatrix*w; gl_Position=real>.5?q:q.xyww; }`,
       fragmentShader: `precision highp float; in vec3 dir; ${OUTSIDE} uniform float soft, bright, expo; layout(location=0) out highp vec4 pc_fragColor;
 #define gl_FragColor pc_fragColor
 float fold(float x, float n){ x=mod(abs(x),n*2.); return x<n?x:n*2.-x; }
@@ -30,6 +30,8 @@ void main(){
   #include <colorspace_fragment>
 }` })
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5; this.mesh.visible = false
+    const w = m.clone(); w.uniforms = { ...u, real: { value: 1 } }; w.depthWrite = true; const s = new THREE.Shape([new THREE.Vector2(-70, -2), new THREE.Vector2(70, -2), new THREE.Vector2(70, 60), new THREE.Vector2(-70, 60)]), W = p.door.half * M * 1.25, H = (p.door.foot - p.door.top) * M * 1.12; s.holes.push(new THREE.Path([new THREE.Vector2(-W, -1), new THREE.Vector2(-W, H), new THREE.Vector2(W, H), new THREE.Vector2(W, -1)]))
+    this.wall = new THREE.Mesh(new THREE.ShapeGeometry(s).rotateY(Math.PI), w); this.wall.position.z = LEAF + 0.05; this.wall.renderOrder = -5; this.wall.frustumCulled = false; this.wall.visible = false
     this.ready = Promise.all([T(small ? 'wide-front-s' : 'wide-front'), T(small ? 'garden-s' : 'garden'), T('wide-mask', false)]).then(([a, b, c]) => { u.front.value = a; u.back.value = b; u.mask.value = c }) as Promise<void>; this.ready.catch(e => console.warn('garden', e))
   }
   /** `glare`: how bright the day looks from indoors; `soft`: how far out of focus. */

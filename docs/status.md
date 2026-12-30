@@ -58,7 +58,7 @@ The files are part of the website, not of Supabase Storage: its bucket takes pic
 
 The first screen is a photograph of the outside (made with ChatGPT by the site's owner), laid out in depth so that the eye can walk up the path. It stops before the steps, where the title and "Enter the library" stand.
 
-**Going in** (12.6 s, "Skip" at any moment): the photographed doors open inwards, the camera walks through them, looks up, and the doors close behind you. **Going out** (about 2 s, 2.5 s for somebody who faces the doors): one movement from wherever the visitor is, back through the hall and the doors, still looking at the library, while the doors close. From more than 11 m away, or from upstairs, the middle of the hall passes in the dark. The seat, open questions and presence are given up at the click, by one call that also survives a closed page (`leaveHall`). The photograph waits, unseen and idle, for the whole visit, so the way out never loads anything. One camera leads both, in the metres of the hall (`HallStage.comeIn`, `leaving`, `goOut`); the photograph is drawn from the same place, so the hall is always exactly behind its doorway.
+**Going in** (12.6 s, "Skip" at any moment): the photographed doors open inwards, the camera walks through them, looks up, and the doors close behind you. **Going out** (2.7 s from the doors, about 4.5 s from the far end): on foot from wherever the visitor is towards the doors, which swing open onto the garden, through them, and a look back while they close. It is one movement without a stop. From upstairs the stairs are left out: a few steps along the gallery, a moment of dark, and on through the hall. The others see the visitor get up and walk to the doors; the seat, open questions, the reading and presence are given up together when the visitor is through them (`gone` in `App.tsx`, `leaveHall`). If the page closes halfway, everything is given back at once. The photograph waits, unseen and idle, for the whole visit, so the way out never loads anything. One camera leads both, in the metres of the hall (`HallStage.comeIn`, `leaving`, `goOut`); the photograph is drawn from the same place, so the hall is always exactly behind its doorway.
 
 The garden seen from the doors has no photograph of its own: `garden.webp` is composed of the owner's photographs (path, hedges, lawn and leaves) and can be replaced by a real one with the path in the same place.
 
@@ -67,7 +67,7 @@ The garden seen from the doors has no photograph of its own: `garden.webp` is co
 | Depths, the walk, the doors and the shader | `src/arrival/scene.ts` (runs in `worker.ts`, so it stays smooth while the library loads) |
 | The screen: first picture, loading percentage, "Go to the entrance" | `src/arrival/Arrival.tsx` |
 | The garden, seen from the doors | `src/three/garden.ts` |
-| The way out passes the same places as the way in, backwards and without the pauses; both silent | `doorway` in `src/three/HallStage.ts` |
+| The way in and the way out, both silent | `doorway` in `src/three/HallStage.ts` |
 | Pictures: `-first` as taken, `-front` trees, lamps, benches, sign, `-back` what is behind them, `-mask`, `path` | `public/arrival` |
 
 Not shown when the address leads to a shelf, floor, table, the café or a page (`#...`). With reduced motion it is a still picture and you are inside at once.

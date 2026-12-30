@@ -3,7 +3,7 @@ import { address, call, online, publicKey, sb } from '../backend/client'
 import { every } from '../backend/clock'
 import { onIdentity, whoIs } from '../backend/identity'
 import { seatOfMine } from '../backend/place'
-import { library } from '../backend/presence'
+import { library, OUT } from '../backend/presence'
 import { fetchReader, isBlocked, live, readerOf, setPrivacy } from '../live/store'
 import type { Reader } from '../live/types'
 import type { RealtimeChannel } from '@supabase/supabase-js'
@@ -48,7 +48,7 @@ function push() {
 /** Whoever has left the building is not waiting any more. */
 const away = (r: RRow) => { if (!library.synced || library.people.has(r.user_id)) return false; const age = Date.now() - r.got; if (age < 5000) { setTimeout(push, 5100 - age); return false } return true }
 /** The row says who took the chair, Presence says whether they are in the building. A chair taken this moment gets a few seconds. */
-function here(m: MRow) { if (m.user_id === whoIs().uid) return !!state.mine || library.elsewhere.has(m.group_id); if (!library.synced) return true; const p = library.people.get(m.user_id); if (p && (p.seat === undefined || p.seat === m.group_id)) return true; const age = Date.now() - m.got; if (age < 5000) { setTimeout(push, 5100 - age); return true } return false }
+function here(m: MRow) { if (m.user_id === whoIs().uid) return !!state.mine || library.elsewhere.has(m.group_id); if (!library.synced) return true; const p = library.people.get(m.user_id); if (p && (p.seat === undefined || p.seat === m.group_id)) return true; if (p?.seat === OUT) return false; const age = Date.now() - m.got; if (age < 5000) { setTimeout(push, 5100 - age); return true } return false }
 function boot() {
   if (booted || !sb) return; booted = true; sb.auth.onAuthStateChange((_, s) => { token = s?.access_token ?? '' }); void sb.auth.getSession().then(r => { token = r.data.session?.access_token ?? '' })
   library.on(() => { if (state.state === 'on') push() }); onIdentity(() => { drop(); put({ mine: null, said: [], unread: 0, open: false }); void begin() })

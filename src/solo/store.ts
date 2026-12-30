@@ -4,7 +4,7 @@ import { address, call, online, publicKey, sb } from '../backend/client'
 import { every } from '../backend/clock'
 import { onIdentity, whoIs } from '../backend/identity'
 import { seatOfMine } from '../backend/place'
-import { library } from '../backend/presence'
+import { library, OUT } from '../backend/presence'
 import { fetchReader, live, readerOf } from '../live/store'
 import type { Reader } from '../live/types'
 import { SOLO } from './plan'
@@ -22,7 +22,7 @@ const then = <T,>(f: () => Promise<T>) => { const p = line.then(f, f); line = p.
 /** My own settings win: hidden is hidden here too. */
 const secret = () => live().privacy.hidden
 /** The row says who took the seat, Presence whether they are still in the building. A private reader is in neither list, so there the database alone knows. */
-function here(r: Row) { if (r.closed || !r.reader_id || r.seat_id === state.mine || !library.synced) return true; const p = library.people.get(r.reader_id); if (p && (p.seat === undefined || p.seat === tag(r.seat_id))) return true; const age = Date.now() - r.got; if (age < 5000) { setTimeout(push, 5100 - age); return true } return false }
+function here(r: Row) { if (r.closed || !r.reader_id || r.seat_id === state.mine || !library.synced) return true; const p = library.people.get(r.reader_id); if (p && (p.seat === undefined || p.seat === tag(r.seat_id))) return true; if (p?.seat === OUT) return false; const age = Date.now() - r.got; if (age < 5000) { setTimeout(push, 5100 - age); return true } return false }
 function push() {
   const uid = whoIs().uid; put({ seats: SOLO.map((_, i) => {
     const r = rows.get(i), me = i === state.mine; if (!r || !here(r) || !me && r.reader_id === uid && !library.elsewhere.has(tag(i))) return null; const id = r.reader_id ?? ''; if (id && !me && !met.has(id)) { met.add(id); void fetchReader(id).then(() => push()).catch(() => met.delete(id)) }
