@@ -96,7 +96,7 @@ What is said at a long table is kept while somebody sits there and deleted when 
 
 Comes with `supabase/update-7.sql`. Until then you can sit there, but nobody sees what you read.
 
-The café's window seat, leather sofa, round table and armchair, and the three sofas under the picture walls (`src/solo/plan.ts`). All but the armchair have a second place at their other end, which is offered when somebody sits at the first. The furniture itself has not changed. Others see the reader's name and character, the comic, its chapter if it has any, and the page. **Private** shows only that the seat is taken: the database keeps who it is in the private schema, sends a closed row to everybody else, and the visitor leaves the list of who is here for as long as they sit there. The figure in a private seat belongs to the seat, not to the person.
+The café's window seat, leather sofa, round table and armchair, and the three sofas under the picture walls (`src/solo/plan.ts`). All but the armchair have a second place at their other end, which is offered when somebody sits at the first. The furniture itself has not changed. Others see the reader's name and character, the comic, its chapter if it has any, and the page. There is no private or public switch at the seat. *Hide my current comic* and *Hide that I am here* in "Privacy and availability" count here too: with the second one others see only that the seat is taken, and the database never sends them who it is.
 
 Chapters are only shown where the comic has them. Of the library's comics that is *The Potion of Flight*, whose episodes were taken from the printed book.
 

@@ -11,17 +11,16 @@ import { SOLO } from './plan'
 /* Who sits on the sofas and by the window, and what they read. A private reader's name never leaves the database: the others get a closed
    seat, and this visitor also drops out of the list of who is here. */
 export interface SoloSeat { seat: number; closed: boolean; id: string; who: Reader | null; comic: string; turned: number; since: string | null; me: boolean; /** Whom they read together with, in the seat beside. */ with: Reader | null }
-export interface SoloState { state: 'wait' | 'on' | 'off'; seats: (SoloSeat | null)[]; mine: number | null; /** Others see only that the seat is taken. */ shut: boolean; note: string }
+export interface SoloState { state: 'wait' | 'on' | 'off'; seats: (SoloSeat | null)[]; mine: number | null; note: string }
 interface Row { seat_id: number; closed: boolean; reader_id: string | null; comic_id: string | null; turned: number; started_at: string | null; with_id?: string | null; got: number }
-const KEY = 'comic-library-seat-private', read = () => { try { return localStorage.getItem(KEY) === '1' } catch { return false } }
-let state: SoloState = { state: online ? 'wait' : 'off', seats: SOLO.map(() => null), mine: null, shut: read(), note: '' }
+let state: SoloState = { state: online ? 'wait' : 'off', seats: SOLO.map(() => null), mine: null, note: '' }
 const subs = new Set<() => void>(), put = (p: Partial<SoloState>) => { state = { ...state, ...p }; subs.forEach(f => f()) }
 export const useSolo = () => useSyncExternalStore(f => { subs.add(f); boot(); return () => { subs.delete(f) } }, () => state)
 export const solo = () => state
 const rows = new Map<number, Row>(), met = new Set<string>(); let ch: RealtimeChannel | null = null, run = 0, beat: (() => void) | null = null, token = '', booted = false, asleep = false, now = { comic: '', turned: 0 }, sent = '', due = 0, line: Promise<unknown> = Promise.resolve()
 const then = <T,>(f: () => Promise<T>) => { const p = line.then(f, f); line = p.catch(() => { }); return p }, tag = (n: number) => 'solo:' + n
 /** My own settings win: hidden is hidden here too. */
-const secret = () => state.shut || live().privacy.hidden
+const secret = () => live().privacy.hidden
 /** The row says who took the seat, Presence whether they are still in the building. A private reader is in neither list, so there the database alone knows. */
 function here(r: Row) { if (r.closed || !r.reader_id || r.seat_id === state.mine || !library.synced) return true; const p = library.people.get(r.reader_id); if (p && (p.seat === undefined || p.seat === tag(r.seat_id))) return true; const age = Date.now() - r.got; if (age < 5000) { setTimeout(push, 5100 - age); return true } return false }
 function push() {
@@ -68,7 +67,5 @@ async function again() { const n = state.mine; if (n === null) return; const kee
 function tell() { clearTimeout(due); due = window.setTimeout(() => { if (state.mine === null || sent === [now.comic, now.turned, secret()].join()) return; void then(send).then(ok => { if (!ok) lost() }).catch(() => { sent = '' }) }, 180) }
 /** The comic in my hands, or '' when it is closed. */
 export function reading(comic: string, turned: number) { if (state.mine === null) return; now = { comic, turned }; tell() }
-/** Public or private, from this moment on, and for the next seat too. */
-export function setShut(shut: boolean) { try { localStorage.setItem(KEY, shut ? '1' : '0') } catch { /* private mode */ } put({ shut }); if (state.mine !== null) { const n = state.mine; show(n); const r = rows.get(n); if (r) rows.set(n, { ...r, closed: secret(), reader_id: secret() ? null : whoIs().uid, ...(secret() && { comic_id: null, turned: 0, started_at: null }) }); push(); tell() } }
-export const refresh = () => { if (state.mine !== null) { show(state.mine); push(); tell() } }
+export const refresh = () => { if (state.mine !== null) { const n = state.mine, r = rows.get(n), s = secret(); show(n); if (r) rows.set(n, { ...r, closed: s, reader_id: s ? null : whoIs().uid, ...(s && { comic_id: null, turned: 0, started_at: null }) }); push(); tell() } }
 export const hush = () => { if (state.note) put({ note: '' }) }
