@@ -3,7 +3,7 @@ import { address, call, publicKey, sb } from '../backend/client'
 import { called, onIdentity, whoIs } from '../backend/identity'
 import { every } from '../backend/clock'
 import { seatOfMine, tellPlace } from '../backend/place'
-import { library, OUT } from '../backend/presence'
+import { library } from '../backend/presence'
 import type { LiveTransport, Packet, Reaction, Reader, Session, Slip, TransportEvents } from './types'
 /* The Live Reading Room on Supabase. Tables, conversations and notes are rows; every change reaches the people allowed
    to see it through Realtime. The database decides who gets a chair and who may write to whom, never the browser. */
@@ -77,7 +77,7 @@ export class SupabaseTransport implements LiveTransport {
   private sure = new Set<string>()
   private sits(r: Row) {
     if (!library.synced) return this.sure.has(r.id); const p = library.people.get(r.user_id); if (p && (p.seat === undefined || p.seat === r.id)) { this.sure.add(r.id); return true }
-    if (this.sure.has(r.id) || !r.early || p?.seat === OUT) return false; const age = Date.now() - r.born!; if (age > 5000) return false; setTimeout(() => this.push(), 5100 - age); return true
+    if (this.sure.has(r.id) || !r.early) return false; const age = Date.now() - r.born!; if (age > 5000) return false; setTimeout(() => this.push(), 5100 - age); return true
   }
   /** A chair of mine left over from a page that ended badly is given back, unless another tab or device of mine is in it. */
   private async tidy(run: number) {
