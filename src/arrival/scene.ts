@@ -126,7 +126,7 @@ export function run(tell: (h: Heard) => void) {
   return async (m: Said) => {
     if (m.do === 'size') { ({ w, h, dpr } = m); walk?.resize(w, h) } else if (m.do === 'end') { end = m.end; if (door?.at && end && !door.open) door = { at: end, open: 0 } } else if (m.do === 'go') go = true; else if (m.do === 'hurry') hurry = true; else if (m.do === 'door') door = m; else if (m.do === 'stop') { off = true; cancelAnimationFrame(raf); scene?.dispose(); scene = null }
     else try {
-      ({ w, h, dpr, from } = m); photo = PHOTOS[m.photo]; const pic = async (n: string) => { const r = await fetch(`${m.pics}${n}.webp`); if (!r.ok) throw new Error(n); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) }, s = m.small ? '-s' : ''
+      ({ w, h, dpr, from } = m); photo = PHOTOS[m.photo]; const pic = async (n: string) => { const r = await fetch(`${m.pics}${n}.webp?2`) /* a new number when the pictures change, for browsers that keep the old ones */; if (!r.ok) throw new Error(n); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) }, s = m.small ? '-s' : ''
       const [front, back, mask, path] = await Promise.all([pic(m.photo + '-front' + s), pic(m.photo + '-back' + s), pic(m.photo + '-mask'), pic('path')]); if (off) return; scene = new Scene(m.canvas, photo, { front, back, mask, path }); walk = new Walk(photo, w, h, from !== 'garden'); raf = requestAnimationFrame(tick)
     } catch (e) { console.warn('arrival', e); if (!off) tell({ is: 'failed' }) }
   }
