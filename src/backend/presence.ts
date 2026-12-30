@@ -13,6 +13,8 @@ export interface Visitor extends Spot { id: string; tab: string; name: string; a
 type Meta = Partial<Visitor> & { p?: number[] } // Supabase allows ten fields in one presence, so the place is a single list
 const cupFrom = (p: unknown): CupNote => { const [, , , , , d, s, x, y, z] = Array.isArray(p) ? p : []; return { drink: Math.round(num(d, 0, 20)), state: CUP[Math.round(num(s, 0, 4))], x: num(x, -14, 14), y: num(y, 0, 22), z: num(z, -52, 6) } }
 const from = (p: unknown): Spot => { const [floor, x, y, z, yaw] = Array.isArray(p) ? p : []; return spot({ floor, x, y, z, yaw }) }
+/** In place of a seat: this one has got up and is walking to the doors. */
+export const OUT = '-'
 const TAB = crypto.randomUUID().slice(0, 8), IDLE = 10 * 60e3, SEATED = 30 * 60e3, AWAY = 2 * 60e3
 const str = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '', num = (v: unknown, a: number, b: number) => Math.max(a, Math.min(b, Number(v) || 0))
 const spot = (d: Record<string, unknown>): Spot => ({ floor: Math.round(num(d.floor, 0, 3)), x: num(d.x, -14, 14), y: num(d.y, 0, 22), z: num(d.z, -52, 6), yaw: num(d.yaw, -1e4, 1e4) })
@@ -73,6 +75,8 @@ class Library {
   sitting: { kind: 'round' | 'long' | 'solo'; id: string } | null = null
   sit(kind: 'round' | 'long' | 'solo', id: string, veil = false) { this.sitting = { kind, id }; this.set({ seat: veil ? '' : id, veil }) }
   rise(kind: 'round' | 'long' | 'solo') { if (this.sitting && this.sitting.kind !== kind) return; this.sitting = null; this.set({ seat: '', veil: false }) }
+  /** On my way out. The others see me get up and walk to the doors; the seat itself is given back when I am through them, so nobody is put in it meanwhile. */
+  goOut() { this.set({ seat: OUT, veil: false }) }
   /** Where I am, as the others are told. */
   get spot() { return this.here }
   walk(s: Spot) { this.here = s; this.step(false) }

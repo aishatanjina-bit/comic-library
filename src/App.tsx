@@ -70,8 +70,10 @@ export default function App() {
   const [cafe, setCafe] = useState<Status>(IDLE_STATUS), [quiet, setQuiet] = useState(false)
   const [table, setTable] = useState(() => pendingSeat()?.table ?? 0), spots = useRef<((s: TableSpot[]) => void) | null>(null), origin = useRef<(() => { x: number; y: number; h: number }) | null>(null), hosting = useRef(false), sessions = useLive().sessions
   const [long, setLong] = useState(() => hashGroup() ?? 0), longSpots = useRef<((s: TableSpot[]) => void) | null>(null), soloSpots = useRef<((s: TableSpot[]) => void) | null>(null), circles = useGroups().groups, [beside, setBeside] = useState(false)
+  /** While I walk out, the place I left from. My seat stays mine until I am through the doors. */
+  const [outward, setOutward] = useState<Screen | null>(null), room_ = outward ?? screen
   /** A seat for one: looked at, or sat in. The café's own seats belong to the café's screen. */
-  const [own1, setOwn1] = useState({ seat: 0, sit: false }), quiet1 = useSolo().seats, sitting = screen === 'solo' && own1.sit ? own1.seat : screen === 'cafe' && cafe.seat ? soloOf(cafe.seat) : null
+  const [own1, setOwn1] = useState({ seat: 0, sit: false }), quiet1 = useSolo().seats, sitting = room_ === 'solo' && own1.sit ? own1.seat : room_ === 'cafe' && cafe.seat ? soloOf(cafe.seat) : null
   const [sheets, setSheets] = useState<'loading' | 'ready' | 'failed'>('ready'), [zoom, setZoom] = useState(1); useEffect(() => { if (phase !== 'reading') setSheets('ready') }, [phase])
   const PAGES = pagesOf(book), LAST = leavesOf(book)
   useNotes() // start listening early, so notes are there when a story ends
@@ -95,18 +97,24 @@ export default function App() {
     if (id === 'lounge') return goTable(0); if (id === 'cafe') return goCafe(); if (id.startsWith('seat:')) return goSeat(soloOf(id.slice(5))); const p = PLACES.find(q => q.id === id)!; setScreen('walk'); setSheet(null); mark('')
     move({ at: 'walk' }, p.x === WALL ? { floor: 0, x: WALL - 4, z: p.z, yaw: -Math.PI / 2, pitch: 0.03 } : id === 'tables' ? { floor: 0, x: 0, z: -11, yaw: 0, pitch: -0.05 } : { floor: 0, x: p.x * 0.7, z: p.z + 3.1, yaw: Math.atan2(-(p.x * 0.3), 3.1), pitch: -0.06 })
   }, [goTable, goCafe, goSeat, move])
-  /** Out through the front doors, from anywhere. The chair, the reading, the cup and my place in the hall are all given up; the page stays. */
   /** The outside is kept once it has been seen, and fetched in a quiet moment when somebody came straight in, so that the way out never waits for it. */
   const [outside, setOutside] = useState(() => screen === 'gate'); useEffect(() => { if (screen === 'gate' || screen === 'entering') return setOutside(true); if (load < 1 || outside) return; const t = setTimeout(() => setOutside(true), 6000); return () => clearTimeout(t) }, [screen, load, outside])
   const [veil, setVeil] = useState(false), front = useRef<Front>({ live: false, eye: () => { } })
-  const [outward, setOutward] = useState(false), shade = useRef<HTMLDivElement>(null)
+  /** Through the doors: only now the chair, the reading, the cup, open questions and my presence are given up, all together. */
+  const gone = useCallback(() => { const h = hall.current, c = h?.cafe.status; depart(); library.set({ inside: false, area: '' }); leaveHall(); if (c && c.stage !== 'open') advance(c.order, 'cancelled'); h?.cafe.clear(); if (h) h.brisk = prefs().brisk; setScreen('gate'); setOutward(null) }, [])
+  /** Out through the front doors, the whole way on foot from wherever I am, also when moving about is set to be instant. */
   const leaveLibrary = useCallback(() => {
-    const h = hall.current; if (!h || live.current.phase !== 'shelf' || !['walk', 'shelf', 'table', 'cafe', 'group', 'solo'].includes(live.current.screen)) return
+    const h = hall.current, from = live.current.screen; if (!h || live.current.phase !== 'shelf' || !['walk', 'shelf', 'table', 'cafe', 'group', 'solo'].includes(from)) return
     live.current.screen = 'entering' // a second click finds nobody to send out
-    depart(); library.set({ inside: false, area: '' }); leaveHall(); const c = h.cafe.status; if (c.stage !== 'open') advance(c.order, 'cancelled'); h.cafe.clear(); setSheet(null); setFind(null); setNear(null); setHint(''); setVol(null); h.point(null); mark('')
-    if (h.calm || h.brisk) { h.go({ at: 'gate' }); setScreen('gate'); return } setOutward(true); setScreen('entering')
-    if (front.current.live) return h.go({ at: 'exiting' }); setVeil(true); setTimeout(() => { h.go({ at: 'gate' }); setScreen('gate'); setOutward(false); setVeil(false) }, 380) // no picture of the outside to walk into
-  }, [])
+    setSheet(null); setFind(null); setNear(null); setHint(''); setVol(null); h.point(null); mark(''); library.goOut(); setOutward(from); setScreen('entering')
+    if (h.calm) { h.go({ at: 'gate' }); return gone() } h.brisk = false
+    // on foot, by the stairs or by lift, as always, to the spot inside the doors where the way in ended, facing the hall; from there the way in runs backwards
+    const w = h.where, p = h.doorstep; if (h.moving || w.floor || Math.hypot(w.x - p.x, w.z - p.z) > 0.6 || Math.cos(w.yaw - p.yaw) < 0.9) h.go({ at: 'walk' }, 'auto', p); let there = 0
+    const out = () => {
+      if (h.moving) { there = 0; return void setTimeout(out, 30) } if (front.current.live) return h.go({ at: 'exiting' }); there ||= performance.now(); if (performance.now() - there < 4000 && !front.current.flat) return void setTimeout(out, 60)
+      setVeil(true); setTimeout(() => { h.go({ at: 'gate' }); gone(); setVeil(false) }, 520) // there is no picture of the outside to go back into
+    }; setTimeout(out, 30)
+  }, [gone])
   /** One step back: from a shelf or table to the aisle, from the hall to the front doors. */
   const goBack = useCallback(() => {
     if (live.current.phase !== 'shelf') return; const h = hall.current, { screen: s, shelf: q } = live.current; if (!h) return
@@ -168,13 +176,13 @@ export default function App() {
       await fontsReady; if (off) return
       try {
         const st = new BookStage(bookRef.current!, { onPages: setSheets, onZoom: setZoom, onTurn: (n, s) => { setTurned(n); setSide(s); if (hosting.current && room().mine?.turned !== n) change({ turned: n }) }, onClosed: () => { hall.current?.hideDesk(); hall.current?.pause(false); hall.current?.takeOut(null); hall.current?.lend(false); setVol(null); setCopy(null); setPhase('shelf'); setBook(null) } }); stage.current = st
-        const h = new HallStage(hallRef.current!, { onHoverBook: setHoverB, onVolume: (v, pick) => { setVol(v); if (v && pick) takeVolume(v) }, onPickBook: pick, onEntered: () => setScreen('walk'), onPickTable: goTable, onTables: l => spots.current?.(l), onPickGroup: goGroup, onGroups: l => longSpots.current?.(l), onSolos: l => soloSpots.current?.(l), onBack: goBack, onExited: () => { setScreen('gate'); setOutward(false) }, onShade: v => { if (shade.current) shade.current.style.opacity = v.toFixed(3) }, onDoor: (at, open) => front.current.eye(at, open), onSwipe: d => live.current.screen === 'table' ? goTable(live.current.table + d) : live.current.screen === 'group' ? goGroup(live.current.long + d) : stepBay(d), onBay: goBay, onPoster: poster, onLift: () => setSheet('lift'), onStairs: d => goFloor(Math.min(3, Math.max(0, h.floor + d)), 'stairs'), onPlace: p => p === 'directory' ? setSheet('map') : p === 'cafe' || p.startsWith('seat:') ? goPlace(p) : search(), onTrip, onSpot: setSpot, onNear: (dept, bay) => setNear(dept ? { dept, bay } : null), onHint: setHint }); hall.current = h; if (online) h.arrival = (f, x, z) => library.room(f, x, z, (x, z) => canStand(f, x, z)); h.pace = live.current.pref.pace; h.brisk = live.current.pref.brisk
+        const h = new HallStage(hallRef.current!, { onHoverBook: setHoverB, onVolume: (v, pick) => { setVol(v); if (v && pick) takeVolume(v) }, onPickBook: pick, onEntered: () => setScreen('walk'), onPickTable: goTable, onTables: l => spots.current?.(l), onPickGroup: goGroup, onGroups: l => longSpots.current?.(l), onSolos: l => soloSpots.current?.(l), onBack: goBack, onExited: gone, onDoor: (at, open) => front.current.eye(at, open), onSwipe: d => live.current.screen === 'table' ? goTable(live.current.table + d) : live.current.screen === 'group' ? goGroup(live.current.long + d) : stepBay(d), onBay: goBay, onPoster: poster, onLift: () => setSheet('lift'), onStairs: d => goFloor(Math.min(3, Math.max(0, h.floor + d)), 'stairs'), onPlace: p => p === 'directory' ? setSheet('map') : p === 'cafe' || p.startsWith('seat:') ? goPlace(p) : search(), onTrip, onSpot: setSpot, onNear: (dept, bay) => setNear(dept ? { dept, bay } : null), onHint: setHint }); hall.current = h; if (online) h.arrival = (f, x, z) => library.room(f, x, z, (x, z) => canStand(f, x, z)); h.pace = live.current.pref.pace; h.brisk = live.current.pref.brisk
         const { screen: sc, shelf: q, table: tb, long: lg } = live.current, start: View = sc === 'group' ? { at: 'group', table: lg, seat: null } : sc === 'shelf' ? { at: 'shelf', ...q } : sc === 'table' ? { at: 'table', table: tb, join: false } : sc === 'cafe' ? { at: 'cafe', spot: 'counter' } : { at: 'gate' }
         await h.init(n => setLoad(Math.min(n, 0.99)), start); if (sc === 'walk') h.place({ at: 'walk' }, landing(hashFloor() ?? 0)); let was: Status = IDLE_STATUS; h.cafe.onStatus = s => { setCafe({ ...s }); if (s.stage !== was.stage || s.drink !== was.drink) { if (s.stage === 'making') h.cafeSpot(s.drink === 'tea' ? 'watch-tea' : 'watch'); else if (s.stage === 'ready') h.cafeSpot('cup') } if (s.stage === 'making' && s.step && s.step !== 'Coming right up') advance(s.order, 'preparing'); if (s.stage === 'ready') advance(s.order, 'ready'); if (s.stage === 'open' && s.cup !== 'none') { advance(s.order, 'completed'); if (was.stage === 'ready' && !s.seat) h.cafeSpot('counter') } was = { ...s } }; h.cafe.restore(); setLoad(1); (window as unknown as { library: unknown }).library = { hall: h, stage: st, people: library }
       } catch (e) { console.error(e); setFailed(true) }
     })()
     return () => { off = true; hall.current?.dispose(); stage.current?.dispose() }
-  }, [pick, takeVolume, goBack, goTable, goGroup, goBay, goFloor, stepBay, poster, search, onTrip, goPlace])
+  }, [pick, takeVolume, goBack, goTable, goGroup, goBay, goFloor, stepBay, poster, search, onTrip, goPlace, gone])
 
   // the story is over: let the back cover close, then let the light in and bring up the writing desk
   useEffect(() => {
@@ -238,7 +246,6 @@ export default function App() {
 
         {/* the way up to it */}
         {outside && <Arrival key="front" away={screen !== 'gate' && screen !== 'entering'} from={arriving ? 'garden' : screen === 'gate' ? 'doors' : 'inside'} load={load} ready={ready} failed={failed} front={front} onThere={arrived} />}
-        <div ref={shade} className="pointer-events-none absolute inset-0 bg-ink" style={{ opacity: 0 }} />
 
         {/* entrance */}
         <AnimatePresence>
@@ -260,7 +267,7 @@ export default function App() {
               <div className="tools"><Go to="/for-creators" className="link t-ui font-semibold for-creators"><Icon d={PEN} /><span>For Creators</span></Go><button className="link" onClick={() => setSheet('map')} aria-label="Library map" title="Library map"><Icon d={I.map} /></button><button className="link" onClick={() => setSheet('settings')} aria-label="Moving around" title="Moving around"><Icon d={I.tune} /></button><AccountMenu /><button className="link t-ui font-semibold for-creators leave" title="Exit Library" onClick={leaveLibrary}><Icon d={I.exit} /><span>Exit Library</span></button></div>
             </motion.header>)}
         </AnimatePresence>
-        <AnimatePresence>{screen === 'entering' && !outward && !trip && !veil && <motion.button key="skip" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.5, delay: 1.2 } }} exit={{ opacity: 0, transition: { duration: 0.3 } }} className="skip-door link t-ui lit font-semibold" onClick={() => hall.current?.hasten()}>Skip</motion.button>}</AnimatePresence>
+        <AnimatePresence>{screen === 'entering' && !trip && !veil && <motion.button key="skip" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.5, delay: 1.2 } }} exit={{ opacity: 0, transition: { duration: 0.3 } }} className="skip-door link t-ui lit font-semibold" onClick={() => hall.current?.hasten()}>Skip</motion.button>}</AnimatePresence>
         <AnimatePresence>{trip && !held && !find && <motion.div key="trip" {...fade} className="tripline"><p role="status" className="t-lead lit m-0 font-serif font-semibold">{trip.by === 'lift' ? `Taking the lift to ${FLOORS[trip.floor].name}` : trip.by === 'stairs' ? `Taking the stairs to ${FLOORS[trip.floor].name}` : screen === 'shelf' ? `Walking to ${here.dept.short}` : screen === 'entering' ? 'Walking to the doors' : 'Walking there'}</p><button className="link t-ui lit font-semibold" onClick={() => hall.current?.skip()}>Skip</button></motion.div>}</AnimatePresence>
 
         {/* walking about */}
@@ -324,13 +331,15 @@ export default function App() {
             </motion.section>)}
         </AnimatePresence>
 
-        <LiveRoom book={copy || phase !== 'reading' ? null : book} turned={turned} hall={hall} screen={screen === 'walk' ? 'hall' : screen} table={table} phase={phase} ready={ready && !trip} spots={spots} onTable={goTable} onHall={goBack} onRead={readAt} onCloseBook={putBack} onRoom={giveRoom} onShelf={id => { const e = entryOf(id); goBay(e.dept.floor, e.bay) }} />
+        <div style={{ display: outward ? 'none' : 'contents' }}>
+        <LiveRoom book={copy || phase !== 'reading' ? null : book} turned={turned} hall={hall} screen={room_ === 'walk' ? 'hall' : room_} table={table} phase={phase} ready={ready && !trip} spots={spots} onTable={goTable} onHall={goBack} onRead={readAt} onCloseBook={putBack} onRoom={giveRoom} onShelf={id => { const e = entryOf(id); goBay(e.dept.floor, e.bay) }} />
 
-        <GroupRoom hall={hall} screen={screen} table={long} phase={phase} ready={ready && !trip} book={book} turned={turned} spots={longSpots} onTable={goGroup} onHall={goBack} onRead={readGroup} onPageTo={pageTo} onCloseBook={putBack} onRoom={giveRoom} onBeside={setBeside} />
+        <GroupRoom hall={hall} screen={room_} table={long} phase={phase} ready={ready && !trip} book={book} turned={turned} spots={longSpots} onTable={goGroup} onHall={goBack} onRead={readGroup} onPageTo={pageTo} onCloseBook={putBack} onRoom={giveRoom} onBeside={setBeside} />
 
-        <SoloRoom hall={hall} screen={screen} seat={screen === 'cafe' && cafe.seat ? soloOf(cafe.seat) : own1.seat} sitting={sitting} phase={phase} ready={ready && !trip} book={copy ? null : book} turned={turned} spots={soloSpots} onSeat={goSeat} onUp={goBack} onHall={goBack} onRead={b => { origin.current = offstage; hold(b, offstage(), true) }} onBrowse={() => search()} onShelf={id => { const e = entryOf(id); goBay(e.dept.floor, e.bay) }} onRoom={giveRoom} />
+        <SoloRoom hall={hall} screen={room_} seat={room_ === 'cafe' && cafe.seat ? soloOf(cafe.seat) : own1.seat} sitting={sitting} phase={phase} ready={ready && !trip} book={copy ? null : book} turned={turned} spots={soloSpots} onSeat={goSeat} onUp={goBack} onHall={goBack} onRead={b => { origin.current = offstage; hold(b, offstage(), true) }} onBrowse={() => search()} onShelf={id => { const e = entryOf(id); goBay(e.dept.floor, e.bay) }} onRoom={giveRoom} />
 
-        <PairRoom screen={screen} table={table} phase={phase} ready={ready && !trip} book={copy ? null : book} turned={turned} calm={!!hall.current?.calm} sitting={sitting} onTable={goTable} onSeat={goSeat} onRead={readPair} onLeafTo={toLeaf} onCloseBook={putBack} />
+        <PairRoom screen={room_} table={table} phase={phase} ready={ready && !trip} book={copy ? null : book} turned={turned} calm={!!hall.current?.calm} sitting={sitting} onTable={goTable} onSeat={goSeat} onRead={readPair} onLeafTo={toLeaf} onCloseBook={putBack} />
+        </div>
         {online && <Company hall={hall} ready={ready} screen={screen === 'walk' && inside && !trip && !sheet && !find ? 'walk' : screen === 'walk' ? 'busy' : screen} area={place_} cup={coffee} />}
         <AnimatePresence>{inside && !sheet && !find && screen !== 'shelf' && screen !== 'cafe' && cafe.cup === 'holding' && <motion.button key="cup" {...fade} className="cup-done link t-ui font-semibold" onClick={() => hall.current?.cafe.finish()}>Finish {cafe.cupOf === 'tea' ? 'Tea' : 'Coffee'}</motion.button>}</AnimatePresence>
         <AnimatePresence>
