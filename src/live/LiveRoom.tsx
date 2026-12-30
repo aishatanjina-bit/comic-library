@@ -7,14 +7,16 @@ import { PaperBack } from '../notes/parts'
 import { AVATARS, STATUS, TABLES, type Mode, type Session } from './types'
 import { change, clearNote, leaveSeat, live, openTalk, sit, stop, useLive, watch } from './store'
 import { Bursts, Cameo, Live, Portrait, Reactions, Slips, Spread, Watching } from './bits'
+import { leavingPair, usePair } from '../pair/store'
 import { BookCard, Callers, Pair, PrivacyCard, Profile, ReaderPanel, SeatTags, TalkPanel } from './People'
 import { Cover } from '../library/Cover'
+import { online } from '../backend/client'
 import { called, whoIs } from '../backend/identity'
 import { closeMedia, openMedia, type MediaProblem } from './media'
 
-interface Props { hall: RefObject<HallStage | null>; screen: string; table: number; phase: string; ready: boolean; spots: RefObject<((s: TableSpot[]) => void) | null>; onTable(i: number): void; onHall(): void; onRead(b: Book, host: boolean): void; onCloseBook(): void; onRoom(top: number, side: number): void; onShelf(id: string): void }
+interface Props { /** The comic open in my hands. */ book: Book | null; turned: number; hall: RefObject<HallStage | null>; screen: string; table: number; phase: string; ready: boolean; spots: RefObject<((s: TableSpot[]) => void) | null>; onTable(i: number): void; onHall(): void; onRead(b: Book, host: boolean): void; onCloseBook(): void; onRoom(top: number, side: number): void; onShelf(id: string): void }
 const EASE = [0.23, 1, 0.32, 1] as const, SEAT = 'comic-library-seat'
-const bookOf = (id: string) => BOOKS.find(b => b.id === id)!
+const bookOf = (id: string) => BOOKS.find(b => b.id === id) as Book
 const load = <T,>(st: () => Storage, k: string): T | null => { try { return JSON.parse(st().getItem(k) ?? 'null') as T } catch { return null } }
 const save = (st: () => Storage, k: string, v: unknown) => { try { if (v === null) st().removeItem(k); else st().setItem(k, JSON.stringify(v)) } catch { /* private mode */ } }
 const visit = () => sessionStorage
@@ -23,18 +25,18 @@ interface Plan { name: string; avatar: number; book: string; mode: Mode; live: b
 export const pendingSeat = () => { const p = load<{ table: number; at: number; plan: Plan }>(visit, SEAT); return p && Date.now() - p.at < 120000 ? p : null }
 const PROBLEM: Record<MediaProblem, string> = { refused: 'The camera was not allowed, so visitors see your character instead.', missing: 'No camera was found, so visitors see your character instead.', unavailable: 'The camera is not available here, so visitors see your character instead.' }
 
-export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, onHall, onRead, onCloseBook, onRoom, onShelf }: Props) {
-  const L = useLive(), at = L.sessions.find(s => s.table === table) ?? null, mine = L.mine, reading = phase !== 'shelf', here = screen === 'table' && ready && !reading
+export function LiveRoom({ book, turned, hall, screen, table, phase, ready, spots, onTable, onHall, onRead, onCloseBook, onRoom, onShelf }: Props) {
+  const L = useLive(), P = usePair(), [pick, setPick] = useState(''), round = L.sessions.filter(s => s.table === table), at = round.find(s => s.mine) ?? round.find(s => s.id === pick) ?? round[0] ?? null, beside = round.find(s => s !== at) ?? null, freeChair = online && !!at && !at.mine && !beside && !L.mine, mine = L.mine, reading = phase !== 'shelf', here = screen === 'table' && ready && !reading
   const [setup, setSetup] = useState(() => !!pendingSeat()), [picker, setPicker] = useState(false), [notes, setNotes] = useState(false), [seen, setSeen] = useState(0), [ended, setEnded] = useState('')
   const [stream, setStream] = useState<MediaStream | null>(null), [cam, setCam] = useState(true), [mic, setMic] = useState(false), [trouble, setTrouble] = useState<MediaProblem | null>(null), who = L.me.name ? L.me : null, [card, setCard] = useState<'privacy' | { profile: Session['reader'] } | { book: string } | null>(null)
   const watched = L.watching ? L.sessions.find(s => s.id === L.watching) ?? null : null, last = useRef<Session | null>(null); if (watched) last.current = watched
   useEffect(() => { if (ready) hall.current?.seat(L.sessions) }, [L.sessions, ready, hall])
   useEffect(() => { const h = hall.current; if (h) h.hush = setup || picker || !!L.watching || !!card }, [setup, picker, card, L.watching, hall, ready])
   // follow the reader if they change seats; notice when they close the book
-  useEffect(() => { if (L.watching && !watched) { setEnded(last.current?.reader.name ?? 'The reader'); watch(null); hall.current?.go({ at: 'table', table, join: false }) } else if (watched && watched.table !== table) onTable(watched.table) }, [L.watching, watched, table, hall, onTable])
+  useEffect(() => { if (L.watching && (!watched || !bookOf(watched.book))) /* gone, or the comic is private now */ { setEnded(last.current?.reader.name ?? 'The reader'); watch(null); hall.current?.go({ at: 'table', table, join: false }) } else if (watched && watched.table !== table) onTable(watched.table) }, [L.watching, watched, table, hall, onTable])
   /* One place at a time: the chair is mine only while I am at it. If the library moved me to a free table I follow; if I go anywhere
      else, on foot, by the arrows or through the menu, I have got up, and the chair is free at that moment. Looking about is not leaving. */
-  const chair = useRef(mine?.table), end = useCallback(() => { stop(); setTrouble(null); setNotes(false) }, [])
+  const chair = useRef(mine?.table), end = useCallback(() => { leavingPair(); stop(); setTrouble(null); setNotes(false) }, [])
   useEffect(() => {
     if (!mine) { chair.current = undefined; return } if (screen === 'table' && reading) return; const was = chair.current; chair.current = mine.table
     if (was !== undefined && was !== mine.table && screen === 'table') { if (table !== mine.table) onTable(mine.table) } else if (screen !== 'table' || table !== mine.table) end()
@@ -55,7 +57,7 @@ export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, on
   }
   const toggleMic = async () => { if (!stream) return; if (mic) { stream.getAudioTracks().forEach(t => { t.stop(); stream.removeTrack(t) }); setMic(false); return } const m = await openMedia(false, true); if (m.stream) { m.stream.getAudioTracks().forEach(t => stream.addTrack(t)); setMic(true) } else setTrouble(m.problem ?? 'unavailable') }
   const toggleCam = () => { if (!stream) return; stream.getVideoTracks().forEach(t => { t.enabled = !cam }); setCam(!cam) }
-  const talk = L.talks.find(t => t.id === L.talk) ?? null, unread = L.talks.reduce((a, t) => a + t.unread, 0), closeCard = useCallback(() => setCard(null), [])
+  const talk = L.talks.find(t => t.id === L.talk) ?? null, unread = L.talks.reduce((a, t) => a + t.unread, 0), others_ = L.talks.filter(t => t.id !== L.talk && t.state !== 'declined'), closeCard = useCallback(() => setCard(null), [])
   const others = L.sessions.filter(s => s.live).length, fresh = Math.max(0, L.slips.length - seen), myName = mine?.reader.name || who?.name || 'A visitor'
 
   return <>
@@ -69,8 +71,8 @@ export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, on
           <div className="pointer-events-auto min-w-0 text-center">
             {ended && <p role="status" className="t-lead lit m-0 mb-1 font-serif font-semibold">{ended} has closed the book.</p>}{L.note && !ended && <p role="status" className="t-body lit m-0 mb-1">{L.note}</p>}
             {!at ? <><h2 className="t-dept m-0 font-display font-semibold text-[#f3ead8]">{TABLES[table]}</h2><p className="t-ui m-0 mt-1 tabular-nums">0/2 seats taken</p><p className="t-body mx-auto mt-1 mb-3 max-w-[46ch]">{mine ? `This chair is free. You are sitting at the ${TABLES[mine.table]}.` : 'The chair is free and the lamp is ready. Sit down with a comic, quietly or with company.'}</p>{!mine && <button className="plaque t-ui" onClick={() => { clearNote(); setEnded(''); setSetup(true) }}>Sit and read</button>}<button className="link t-ui font-semibold" onClick={() => setCard('privacy')}>Privacy and availability</button></>
-              : at.mine ? <><h2 className="t-dept m-0 font-display font-semibold text-[#f3ead8]">Your seat, {TABLES[table]}</h2><p lang={bookOf(at.book).lang} className="t-body mt-1 mb-3">{bookOf(at.book).title}</p><button className="plaque t-ui" onClick={() => onRead(bookOf(at.book), true)}>Open my book</button></>
-                : <ReaderPanel s={at} onFollow={() => join(at)} onBook={() => setCard({ book: at.book })} onProfile={() => setCard({ profile: at.reader })} />}
+              : at.mine ? <><h2 className="t-dept m-0 font-display font-semibold text-[#f3ead8]">Your seat, {TABLES[table]}</h2><p lang={bookOf(at.book)?.lang} className="t-body mt-1 mb-3">{bookOf(at.book)?.title}</p><button className="plaque t-ui" onClick={() => onRead(bookOf(at.book), true)}>Open my book</button>{beside && !P.pair && <button className="link t-ui font-semibold" onClick={() => setCard({ profile: beside.reader })}>{beside.reader.name} sits beside you</button>}</>
+                : <ReaderPanel s={at} beside={beside} onBeside={() => setPick(beside!.id)} onSit={freeChair ? () => { clearNote(); setEnded(''); setSetup(true) } : undefined} onFollow={() => join(at)} onBook={() => setCard({ book: at.book })} onProfile={() => setCard({ profile: at.reader })} />}
             <div><button className="link t-ui text-[#cdc4b4]" onClick={onHall}>{at?.mine ? 'Get up' : 'Step back'}</button></div>
           </div>
           <button className="link pointer-events-auto" aria-label="Next table" onClick={() => onTable(table + 1)}><Chevron right /></button>
@@ -78,8 +80,8 @@ export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, on
       </motion.section>}
     </AnimatePresence>
     <AnimatePresence>
-      {here && setup && !at && <Setup key="setup" table={table} who={who} onStart={start} onClose={() => { save(visit, SEAT, null); setSetup(false) }} />}
-      {here && watched && <Watch key="watch" s={watched} me={myName} onLeave={leave} onOpen={() => onRead(bookOf(watched.book), false)} />}
+      {here && setup && (!at || freeChair) && <Setup key="setup" table={table} who={who} onStart={start} onClose={() => { save(visit, SEAT, null); setSetup(false) }} />}
+      {here && watched && bookOf(watched.book) && <Watch key="watch" s={watched} me={myName} onLeave={leave} onOpen={() => onRead(bookOf(watched.book), false)} />}
       {picker && mine && <Picker key="pick" now={mine.book} onClose={() => setPicker(false)} onPick={id => { setPicker(false); change({ book: id, turned: 0, paused: false }); if (reading) onRead(bookOf(id), true) }} />}
     </AnimatePresence>
     {/* what the host keeps at hand */}
@@ -90,15 +92,16 @@ export function LiveRoom({ hall, screen, table, phase, ready, spots, onTable, on
         <button className="link" onClick={() => setPicker(true)}>Change Comic</button>
         {mine.live && <button className="link" aria-expanded={notes} onClick={() => setNotes(!notes)}>Notes{fresh && !notes ? ` (${fresh})` : ''}</button>}
         <button className="link" onClick={() => setCard('privacy')}>{STATUS[L.privacy.hidden ? 'away' : L.privacy.status]}{L.privacy.hidden ? ', hidden' : ''}</button>
+        {beside && at?.mine && !P.pair && <button className="link" onClick={() => setCard({ profile: beside.reader })}>{beside.reader.name}</button>}
         <button className="link host-end" onClick={() => { end(); if (reading) onCloseBook() }}>End Reading</button>
-      </div>{mine.guest && <Pair s={mine} />}
+      </div>{(P.pair || mine.guest) && <Pair s={P.pair ? { ...mine, guest: P.pair.other } : mine} />}
       {notes && mine.live && <div className="host-notes"><button className="link t-ui" aria-pressed={mine.chat} onClick={() => change({ chat: !mine.chat })}>{mine.chat ? 'Stop visitors passing notes' : 'Let visitors pass notes'}</button><Slips open={mine.chat} from={myName} /></div>}
       {mine.mode === 'video' && <div className="host-cam"><Cameo stream={stream} camera={cam} avatar={mine.reader.avatar} caption={trouble ? PROBLEM[trouble] : 'Only you can see this. Visitors see your character.'} />{stream && <div className="flex justify-center"><button className="link t-ui" aria-pressed={cam} onClick={toggleCam}>{cam ? 'Camera off' : 'Camera on'}</button><button className="link t-ui" aria-pressed={mic} onClick={() => void toggleMic()}>{mic ? 'Mic off' : 'Mic on'}</button></div>}</div>}
     </motion.section>}</AnimatePresence>
     {/* messages: held back while somebody reads quietly */}
-    {screen !== 'gate' && screen !== 'entering' && ready && <><Callers quiet={(reading && L.privacy.status === 'quiet') || !!setup} />
-      {!(reading && L.privacy.status === 'quiet') && L.talks.length > 0 && !talk && !L.watching && <button className="talk-open" onClick={() => openTalk(L.talks[0].id)} aria-label={`Messages${unread ? `, ${unread} new` : ''}`}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16v11H11l-4.500 4v-4H4Z" /></svg>{unread > 0 && <b>{unread}</b>}</button>}
-      <AnimatePresence>{talk && !(reading && L.privacy.status === 'quiet') && <TalkPanel key={talk.id} t={talk} onProfile={() => setCard({ profile: talk.who })} />}</AnimatePresence></>}
+    {screen !== 'gate' && screen !== 'entering' && ready && <><Callers quiet={(reading && L.privacy.status === 'quiet') || !!setup} book={book?.id ?? null} turned={book ? turned : mine?.turned ?? 0} />
+      {!(reading && L.privacy.status === 'quiet') && L.talks.length > 0 && !talk && !L.watching && <button className="talk-open" onClick={() => openTalk((L.talks.find(t => t.unread) ?? L.talks[0]).id)} aria-label={`Messages${unread ? `, ${unread} new` : ''}`}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16v11H11l-4.500 4v-4H4Z" /></svg>{unread > 0 && <b>{unread}</b>}</button>}
+      <AnimatePresence>{talk && !(reading && L.privacy.status === 'quiet') && <TalkPanel key={talk.id} t={talk} others={others_} onProfile={() => setCard({ profile: talk.who })} />}</AnimatePresence></>}
     <AnimatePresence>
       {card === 'privacy' && <PrivacyCard key="privacy" onClose={closeCard} />}
       {card && card !== 'privacy' && 'profile' in card && <Profile key="profile" who={card.profile} s={L.sessions.find(q => q.reader.id === card.profile.id) ?? null} onClose={closeCard} onBook={() => { const q = L.sessions.find(q => q.reader.id === card.profile.id); if (q?.book) setCard({ book: q.book }) }} />}

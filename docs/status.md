@@ -6,9 +6,9 @@ Checked on 29 December 2026 with several browsers against the project's own migr
 | Part | How |
 | --- | --- |
 | Guests and members | Supabase Auth. Signing up keeps the guest's id, messages and orders |
-| Who is here | Realtime Presence. One person with several tabs counts once; closed tabs, lost connections, ten idle minutes or two minutes in the background take them out |
+| Who is here | Realtime Presence. One person with several tabs counts once; closed tabs, lost connections, ten idle minutes or two minutes in the background take them out. Somebody in a seat stays while they look at another tab, for up to half an hour |
 | Seeing each other walk | Realtime broadcast, at most four times a second, never stored |
-| Reading tables | `reading_sessions`: one chair, one reader, decided by the database. Page turns, reading together, automatic clean-up |
+| Reading tables | `reading_sessions`: two chairs at every table, each with its own reader, decided by the database. Page turns, reading together, automatic clean-up |
 | Private messages | `conversations`, `messages`: nothing opens before a yes. History, unread marks, reactions, blocking |
 | Notes at a table | `room_messages`, kept until the reader closes the book |
 | Quiet Reading, Open to Chat, hiding | `user_preferences`, enforced in the database too |
@@ -23,7 +23,7 @@ Checked on 29 December 2026 with several browsers against the project's own migr
 - **Email letters** use Supabase's templates.
 - **No reporting or moderation page** beyond blocking a reader.
 - **No real kitchen** receives the orders, and the site says so.
-- Position and orientation are what each browser says they are. A cheater could stand in a wall; they cannot read, sit, write or publish as somebody else.
+- Position and orientation are what each browser says they are. A cheater could stand in a wall, or claim to be near somebody; they cannot read, sit, write or publish as somebody else.
 
 ## After the first release
 
@@ -88,14 +88,36 @@ Run `supabase/update-4.sql` once. Until then the four long tables say that they 
 
 Run `supabase/update-5.sql` once, after `update-4.sql`. Until then anybody sits down where there is a free seat, as before.
 
-Whoever sits down first is the host. A new table is private: visitors ask, or are invited. The host can open it to everyone, answer, remove, name a co-host, hand the table on, and end the reading or the whole session. If the host leaves, closes the page or loses the connection, the co-host takes over, else whoever has sat there longest. Questions are rows in `group_requests` that only the asker and the host can read; every rule is checked in the database (`20261230000010_group_hosts.sql`). Screens: `src/group/Host.tsx`. Accounts have no usernames, so the name after the @ is made from the display name and a number that belongs to the visitor (`handleOf`).
+Whoever sits down first is the host. Nobody else sits down without the host's yes or an invitation, whether the table is called private or open: "open" only tells the hall that company is welcome. The host can answer, remove, name a co-host, hand the table on, and end the reading or the whole session. If the host leaves, closes the page or loses the connection, the co-host takes over at once and the next one becomes co-host. If host and co-host vanish together, the shared reading ends, whoever has sat there longest is host, and the others keep their chairs, their page and the talk. Without a co-host it is whoever has sat there longest, and the reading goes on. Questions are rows in `group_requests` that only the asker and the host can read; every rule is checked in the database (`20261230000010_group_hosts.sql`). Screens: `src/group/Host.tsx`. Accounts have no usernames, so the name after the @ is made from the display name and a number that belongs to the visitor (`handleOf`).
 
 What is said at a long table is kept while somebody sits there and deleted when the last reader leaves. Only those at the table can read it.
 
-## Seats for one
+## Sofas, window seats and armchairs
 
-Run `supabase/update-6.sql` once. Until then you can sit on the sofas and at the café's seats, but nobody sees what you read.
+Comes with `supabase/update-7.sql`. Until then you can sit there, but nobody sees what you read.
 
-Seven seats: the café's window seat, leather sofa, round table and armchair, and the three sofas under the picture walls (`src/solo/plan.ts`). Others see the reader's name and character, the comic, its chapter if it has any, and the page. **Private** shows only that the seat is taken: the database keeps who it is in the private schema (`private.quiet_readers`), sends a closed row to everybody else, and the visitor leaves the list of who is here for as long as they sit there. The figure in a private seat belongs to the seat, not to the person. Nobody joins a reading here; *Ask to read together* starts an ordinary private conversation that the reader may refuse.
+The café's window seat, leather sofa, round table and armchair, and the three sofas under the picture walls (`src/solo/plan.ts`). All but the armchair have a second place at their other end, which is offered when somebody sits at the first. The furniture itself has not changed. Others see the reader's name and character, the comic, its chapter if it has any, and the page. **Private** shows only that the seat is taken: the database keeps who it is in the private schema, sends a closed row to everybody else, and the visitor leaves the list of who is here for as long as they sit there. The figure in a private seat belongs to the seat, not to the person.
 
 Chapters are only shown where the comic has them. Of the library's comics that is *The Potion of Flight*, whose episodes were taken from the printed book.
+
+## One visitor, one place
+
+Run `supabase/update-7.sql` once, **before** this version of the site goes live. It contains update 6. It changes no visitor, message, note, comic or order.
+
+`private.sitting` is the only list of who sits where: one row a visitor, one row a seat, for round tables, sofas and long tables alike. `reading_sessions`, `quiet_seats` and `group_members` show it. Every function that seats somebody takes the same lock first, so there is one winner for a seat and nobody is ever in two. A seat is given back when its reader gets up, closes the page, or has been silent for 45 seconds; whoever is in the building notices it for them.
+
+| What | Rule | Where |
+|---|---|---|
+| Sitting down | Any free chair at a round table, sofa or window, without asking. It starts nothing | `take_seat`, `take_quiet` |
+| Saying hello | Only from nearby (4.6 m; the database allows 5.8 m for a step taken meanwhile). Words are optional. Once accepted, the conversation carries over any distance. Several at once, each on its own | `say_hello`, `src/live/near.ts` |
+| Read Together | Somebody who sits, asked from nearby with a free seat beside them, or from that seat. The seat is held for 90 seconds; `pending` becomes `accepted`, `declined`, `cancelled` or `expired` | `ask_pair`, `answer_pair`, `cancel_pair` |
+| One comic, one page | Either turns. Each turn names the version it saw; the first one wins and the other is handed the page as it is | `turn_pair`, `src/pair` |
+| Leaving | Gives back one's own seat. The other one keeps theirs and reads on | `private.get_up` |
+| One way of reading at a time | A pair cannot join a long table, nor the other way round. A constraint on `private.sitting` says so too. Private messages are free in both | `ask_pair`, `join_group` |
+| Privacy | Quiet, away, hidden comic, hidden, no requests: a trigger applies the choice at once, everywhere, and never touches the seat | `private.privacy_changed` |
+| Blocking | Ends what the two have with each other: reading together, questions, their conversation. A table they share goes on | `private.blocked_now` |
+| A hidden comic at a long table | The hall sees no title and no page while somebody at the table hides theirs; those at the table do (`group_books`) | `private.face_group` |
+
+Where somebody stands is kept in `private.whereabouts`, a line per visitor that is overwritten, cannot be read by anybody, and is deleted when they leave.
+
+Checks: `tests/backend.test.mjs` and `tests/together.test.mjs`.

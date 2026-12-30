@@ -8,10 +8,11 @@ export type Status = 'chat' | 'quiet' | 'away'
 export type TableStatus = Status | 'together' | 'seat'
 export const STATUS: Record<TableStatus, string> = { chat: 'Open to Chat', quiet: 'Quiet Reading', together: 'Reading Together', seat: 'Available Seat', away: 'Away' }
 /** Private messages between two readers. Everything a pair says to each other is one of these. */
-export type Packet = ({ k: 'ask'; text: string; id?: string } | { k: 'yes' } | { k: 'no' } | { k: 'msg'; id: string; text: string } | { k: 'react'; id: string; r: Reaction | null } | { k: 'sit' } | { k: 'seat-yes' } | { k: 'seat-no' } | { k: 'leave' } | { k: 'end' }) & { /** The conversation it belongs to, where the backend keeps them apart. */ c?: string; /** When it was written, by the database's clock, in UTC. */ at?: string }
+export type Packet = ({ k: 'ask'; /** may be empty */ text: string; id?: string } | { k: 'yes' } | { k: 'no' } | { k: 'msg'; id: string; text: string } | { k: 'react'; id: string; r: Reaction | null } | { k: 'sit' } | { k: 'seat-yes' } | { k: 'seat-no' } | { k: 'leave' } | { k: 'end' }) & { /** The conversation it belongs to, where the backend keeps them apart. */ c?: string; /** When it was written, by the database's clock, in UTC. */ at?: string }
 export interface Session {
   id: string            // stable for one sitting
   table: number         // 0..5
+  chair?: number        // 0 behind the table, 1 at its side; each belongs to whoever sits in it
   reader: Reader
   book: string          // comic id
   turned: number        // leaves turned: 0 cover, 1..6 open, 7 back cover
@@ -26,7 +27,7 @@ export interface Session {
   hush: boolean         // the comic is not shared: book is then ''
   asks: boolean         // private message requests are welcome
   seats: boolean        // requests for the free chair are welcome
-  guest: Reader | null  // who is reading along at the same table, by invitation
+  guest: Reader | null  // whom they read together with, after a yes
 }
 export interface Slip { id: string; from: string; text: string; me?: boolean; host?: boolean }
 export interface TransportEvents {
@@ -47,7 +48,7 @@ export interface LiveTransport {
   say(id: string, text: string, from: string): Promise<boolean>
   react(id: string, r: Reaction): Promise<boolean>
   /** Something private for one reader. */
-  tell(id: string, p: Packet): Promise<boolean>
+  tell(id: string, p: Packet): Promise<boolean | 'far'>
   /** The card others may see: my name and face, also when I am not sitting down. */
   introduce(me: Reader): void
   close(): void

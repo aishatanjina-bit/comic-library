@@ -31,6 +31,7 @@ import { online } from './backend/client'
 import { keepPlace, reached, startProgress } from './backend/progress'
 import { Company } from './live/Company'
 import { GroupRoom } from './group/GroupRoom'
+import { PairRoom } from './pair/PairRoom'
 import { SoloRoom } from './solo/SoloRoom'
 import { SOLO, soloOf } from './solo/plan'
 import { solo as quietSeats, useSolo } from './solo/store'
@@ -146,7 +147,13 @@ export default function App() {
     const h = hall.current, s = stage.current; if (!h || !s || live.current.phase === 'leaving') return; if (live.current.phase === 'after') h.hideDesk(); const r = () => h.groupRect(live.current.long)
     hosting.current = false; origin.current = r; s.hold(b, r(), h.hall.cover(b.id)); setBook(b); setTurned(0); setSide('right'); setNotes(false); setPhase('reading')
     setTimeout(() => { if (live.current.phase === 'reading') { h.pause(true); s.open() } }, h.calm ? 60 : 820)
-  }, []), pageTo = useCallback((p: number) => stage.current?.toPage(p), [])
+  }, []), pageTo = useCallback((p: number) => stage.current?.toPage(p), []), toLeaf = useCallback((n: number) => stage.current?.toLeaf(n), [])
+  /** The comic of the two of us, in whichever seats we sit. It may take the place of the one in my hands. */
+  const readPair = useCallback((b: Book) => {
+    const h = hall.current, s = stage.current; if (!h || !s || live.current.phase === 'leaving') return; if (room().mine) return readAt(b, true); if (live.current.phase === 'after') h.hideDesk()
+    hosting.current = false; origin.current = offstage; s.hold(b, offstage(), h.hall.cover(b.id)); setBook(b); setTurned(0); setSide('right'); setNotes(false); setPhase('reading')
+    setTimeout(() => { if (live.current.phase === 'reading') { h.pause(true); s.open() } }, h.calm ? 60 : 820)
+  }, [readAt])
   const putBack = useCallback(() => {
     const h = hall.current, s = stage.current, b = live.current.book; if (!h || !s || !b || live.current.phase === 'leaving') return
     if (document.fullscreenElement) document.exitFullscreen().catch(() => { })
@@ -314,12 +321,13 @@ export default function App() {
             </motion.section>)}
         </AnimatePresence>
 
-        <LiveRoom hall={hall} screen={screen === 'walk' ? 'hall' : screen} table={table} phase={phase} ready={ready && !trip} spots={spots} onTable={goTable} onHall={goBack} onRead={readAt} onCloseBook={putBack} onRoom={giveRoom} onShelf={id => { const e = entryOf(id); goBay(e.dept.floor, e.bay) }} />
+        <LiveRoom book={copy || phase !== 'reading' ? null : book} turned={turned} hall={hall} screen={screen === 'walk' ? 'hall' : screen} table={table} phase={phase} ready={ready && !trip} spots={spots} onTable={goTable} onHall={goBack} onRead={readAt} onCloseBook={putBack} onRoom={giveRoom} onShelf={id => { const e = entryOf(id); goBay(e.dept.floor, e.bay) }} />
 
         <GroupRoom hall={hall} screen={screen} table={long} phase={phase} ready={ready && !trip} book={book} turned={turned} spots={longSpots} onTable={goGroup} onHall={goBack} onRead={readGroup} onPageTo={pageTo} onCloseBook={putBack} onRoom={giveRoom} onBeside={setBeside} />
 
         <SoloRoom hall={hall} screen={screen} seat={screen === 'cafe' && cafe.seat ? soloOf(cafe.seat) : own1.seat} sitting={sitting} phase={phase} ready={ready && !trip} book={copy ? null : book} turned={turned} spots={soloSpots} onSeat={goSeat} onUp={goBack} onHall={goBack} onRead={b => { origin.current = offstage; hold(b, offstage(), true) }} onBrowse={() => search()} onShelf={id => { const e = entryOf(id); goBay(e.dept.floor, e.bay) }} onRoom={giveRoom} />
 
+        <PairRoom screen={screen} table={table} phase={phase} ready={ready && !trip} book={copy ? null : book} turned={turned} calm={!!hall.current?.calm} sitting={sitting} onTable={goTable} onSeat={goSeat} onRead={readPair} onLeafTo={toLeaf} onCloseBook={putBack} />
         {online && <Company hall={hall} ready={ready} screen={screen === 'walk' && inside && !trip && !sheet && !find ? 'walk' : screen === 'walk' ? 'busy' : screen} area={place_} cup={coffee} />}
         <AnimatePresence>{inside && !sheet && !find && screen !== 'shelf' && screen !== 'cafe' && cafe.cup === 'holding' && <motion.button key="cup" {...fade} className="cup-done link t-ui font-semibold" onClick={() => hall.current?.cafe.finish()}>Finish {cafe.cupOf === 'tea' ? 'Tea' : 'Coffee'}</motion.button>}</AnimatePresence>
         <AnimatePresence>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { whoIs } from '../backend/identity'
+import { iAm } from '../backend/place'
+import { GRAND_TABLES } from '../library/lounge'
 import { library, type Visitor } from '../backend/presence'
 import type { CupNote } from '../backend/presence'
 import type { HallStage } from '../three/HallStage'
@@ -21,7 +23,7 @@ export function Company({ hall, ready, screen, area, cup }: { hall: RefObject<Ha
   const came = useRef(0), before = useRef(new Set<string>())
   useEffect(() => { if (!ready) return; const t = setInterval(() => { const h = hall.current; if (!h) return; const { inside, ...s } = h.stance; if (!inside) came.current = 0; else if (!came.current) { came.current = Date.now(); before.current = new Set(library.people.keys()) } // a guest who never chose a face takes one that nobody here has yet
     const m = whoIs(); if (inside && Date.now() - came.current < 8000 && m.guest && !m.name && Date.now() - m.since < 30 * 60e3) { const f = library.face(m.avatar, before.current); if (f !== m.avatar) dress(f) }
-     h.stepAside(came.current && Date.now() - came.current < 8000 ? library.crowding(s) : false); if (inside) library.walk(s); library.set({ inside: inside && !location.hash.startsWith('#/') }) }, 100); return () => clearInterval(t) }, [ready, hall])
+     h.stepAside(came.current && Date.now() - came.current < 8000 ? library.crowding(s) : false); const v = h.view, g = v.at === 'group' && v.seat === null && GRAND_TABLES[v.table]; iAm(!inside ? null : g ? { floor: 0, x: g[0] - Math.sign(g[0]) * 2.1, z: g[1] } /* beside the table, wherever the camera stands to show it */ : { floor: s.floor, x: s.x, z: s.z }); if (inside) library.walk(s); library.set({ inside: inside && (!location.hash.startsWith('#/') || !!library.sitting) }) }, 100); return () => clearInterval(t) }, [ready, hall])
   useEffect(() => { library.set({ area }) }, [area]); useEffect(() => { if (cup) library.set({ cup }) }, [cup])
   useEffect(() => { const h = hall.current; if (!h || !ready) return; h.onPeople = l => { const at = new Map(l.map(t => [t.id, t])); for (const [id, e] of el.current) { const t = at.get(id); e.style.visibility = t ? 'visible' : 'hidden'; if (t) { e.style.transform = `translate(${t.x.toFixed(1)}px,${t.y.toFixed(1)}px) translate(-50%,-100%)`; e.style.opacity = Math.min(1, (16 - t.far) / 4).toFixed(2) } } }; return () => { h.onPeople = null } }, [ready, hall])
   return <>

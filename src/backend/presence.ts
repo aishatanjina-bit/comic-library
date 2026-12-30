@@ -1,5 +1,6 @@
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { sb } from './client'
+import { every } from './clock'
 import { called, hashOf, onIdentity, whoIs, type Me } from './identity'
 /* Everybody in the building, right now. Who is here travels as Realtime Presence, and every step as a broadcast.
    Neither is written to the database. A closed tab or a lost connection takes a visitor out of the list by itself. */
@@ -12,7 +13,7 @@ export interface Visitor extends Spot { id: string; tab: string; name: string; a
 type Meta = Partial<Visitor> & { p?: number[] } // Supabase allows ten fields in one presence, so the place is a single list
 const cupFrom = (p: unknown): CupNote => { const [, , , , , d, s, x, y, z] = Array.isArray(p) ? p : []; return { drink: Math.round(num(d, 0, 20)), state: CUP[Math.round(num(s, 0, 4))], x: num(x, -14, 14), y: num(y, 0, 22), z: num(z, -52, 6) } }
 const from = (p: unknown): Spot => { const [floor, x, y, z, yaw] = Array.isArray(p) ? p : []; return spot({ floor, x, y, z, yaw }) }
-const TAB = crypto.randomUUID().slice(0, 8), IDLE = 10 * 60e3, AWAY = 2 * 60e3
+const TAB = crypto.randomUUID().slice(0, 8), IDLE = 10 * 60e3, SEATED = 30 * 60e3, AWAY = 2 * 60e3
 const str = (v: unknown, n: number) => typeof v === 'string' ? v.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n) : '', num = (v: unknown, a: number, b: number) => Math.max(a, Math.min(b, Number(v) || 0))
 const spot = (d: Record<string, unknown>): Spot => ({ floor: Math.round(num(d.floor, 0, 3)), x: num(d.x, -14, 14), y: num(d.y, 0, 22), z: num(d.z, -52, 6), yaw: num(d.yaw, -1e4, 1e4) })
 class Library {
@@ -28,7 +29,7 @@ class Library {
   start() {
     if (this.started || !sb) return; this.started = true; onIdentity(m => this.join(m)); const awake = () => { this.touched = Date.now(); if (this.asleep) { this.asleep = false; this.tell(true); this.naps.forEach(f => f(false)) } }
     for (const e of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) addEventListener(e, awake, { passive: true }); document.addEventListener('visibilitychange', () => { this.left = document.hidden ? Date.now() : 0; if (!document.hidden) awake() })
-    addEventListener('pagehide', () => { void this.ch?.untrack() }); addEventListener('pageshow', e => { if (e.persisted) this.tell(true) }); addEventListener('online', () => { this.quiet = 15 }); setInterval(() => { this.listen(); this.pulse(); if (!this.asleep && (Date.now() - this.touched > IDLE || this.left && Date.now() - this.left > AWAY)) { this.asleep = true; this.tracked = ''; void this.ch?.untrack(); this.naps.forEach(f => f(true)) } }, 5000)
+    addEventListener('pagehide', () => { void this.ch?.untrack() }); addEventListener('pageshow', e => { if (e.persisted) this.tell(true) }); addEventListener('online', () => { this.quiet = 15 }); every(5000, () => { this.listen(); this.pulse(); const seated = !!this.sitting; if (!this.asleep && (Date.now() - this.touched > (seated ? SEATED : IDLE) || !seated && this.left && Date.now() - this.left > AWAY)) /* somebody in a seat keeps it while they look at another tab */ { this.asleep = true; this.tracked = ''; void this.ch?.untrack(); this.naps.forEach(f => f(true)) } })
   }
   /** My own entry must come back to me in the list of who is here. If it does not, this connection hears nothing, however well it looks: start it again. */
   private told = 0; private quiet = 0
@@ -68,6 +69,12 @@ class Library {
   /** What others may know about me. */
   set(p: Partial<typeof this.want>) { const o = JSON.stringify(this.want); Object.assign(this.want, p); if (JSON.stringify(this.want) !== o) this.tell(p.seat !== undefined || p.inside !== undefined || p.veil !== undefined || p.cup !== undefined) }
   /** Called from the hall a few times a second with where I am. */
+  /** Which of the three kinds of seats I am in. Only the one that seated me may say that I got up, so a change of settings at one never clears another. */
+  sitting: { kind: 'round' | 'long' | 'solo'; id: string } | null = null
+  sit(kind: 'round' | 'long' | 'solo', id: string, veil = false) { this.sitting = { kind, id }; this.set({ seat: veil ? '' : id, veil }) }
+  rise(kind: 'round' | 'long' | 'solo') { if (this.sitting && this.sitting.kind !== kind) return; this.sitting = null; this.set({ seat: '', veil: false }) }
+  /** Where I am, as the others are told. */
+  get spot() { return this.here }
   walk(s: Spot) { this.here = s; this.step(false) }
   private step(force: boolean) {
     const n = this.people.size, t = performance.now(), o = this.sent, h = this.here; if (!this.joined || !n || !this.want.inside || this.want.hidden || this.want.veil || this.asleep) return; const gap = Math.max(250, n * 80) // more people, fewer updates each

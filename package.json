@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node tests/backend.test.mjs",
+    "test": "node tests/backend.test.mjs && node tests/together.test.mjs",
     "seed": "node tools/local/seed.mjs && bash supabase/build-setup.sh"
   },
   "dependencies": {

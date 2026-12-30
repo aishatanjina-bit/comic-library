@@ -129,6 +129,8 @@ export class BookStage {
   }
   /** Leaf through to a page. On a phone the right half of the spread comes into view. */
   toPage(p: number) { if (this.mode !== 'reading') return; const goal = Math.max(1, Math.min(this.n - 1, Math.floor(p / 2) + 1)), job = ++this.leafing; if (Math.abs(goal - this.turned) > 4) { const near = goal + (goal > this.turned ? -2 : 2); this.leaves.forEach((l, i) => { l.t = l.from = l.to = i < near ? 1 : 0; l.at = 1; l.diag = 0 }); this.turned = near; this.start() } const on = () => { if (job !== this.leafing || this.mode !== 'reading') return; if (this.turned === goal) { if (this.portrait && goal > 1 && goal < this.n) this.look(p % 2 ? 'right' : 'left'); return } this.turn(this.turned < goal ? 1 : -1); setTimeout(on, this.calm ? 0 : 150) }; on() }
+  /** To exactly this leaf, the covers included: 0 is the front, the last one the back. */
+  toLeaf(n: number) { if (this.mode !== 'reading' || this.turned === n) return; if (n > 0 && n < this.n) return this.toPage(n * 2 - 1); const by = n ? this.n - 1 : 1, dir = n ? 1 : -1, job = (this.toPage(by * 2 - 1), this.leafing), go = (k: number) => { if (this.mode !== 'reading' || job !== this.leafing) return; if (this.turned === by) this.turn(dir); else if (k) setTimeout(() => go(k - 1), 150) }; go(40) }
   private leafing = 0
   /** Endpapers are skipped on narrow screens. */
   private canSlide(dir: number) { return this.portrait && (dir > 0 ? this.focus === 'left' && this.turned > 0 && this.turned < this.n - 1 : this.focus === 'right' && this.turned > 1 && this.turned < this.n) }

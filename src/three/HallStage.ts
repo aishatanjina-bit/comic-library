@@ -192,7 +192,7 @@ export class HallStage {
   private stop = () => { this.keys.clear() }
   /* ---------- screen positions ---------- */
   tableRect(i: number): Rect {
-    const t = this.tables.list[i], b = t.fig?.book, o = b ?? t.group; o.updateWorldMatrix(true, false); this.camera.updateMatrixWorld()
+    const t = this.tables.list[i], b = (t.s2?.mine ? t.two : t.fig ?? t.two)?.book, o = b ?? t.group; o.updateWorldMatrix(true, false); this.camera.updateMatrixWorld()
     const p = (v: THREE.Vector3) => { v.applyMatrix4(o.matrixWorld).project(this.camera); return [(v.x + 1) / 2 * this.w, (1 - v.y) / 2 * this.h] }, y = b ? 0 : 1.05, [x0, y0] = p(V(b ? 0.17 : 0, y - 0.24, 0)), [x1, y1] = p(V(b ? 0.17 : 0, y + 0.24, 0)); return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, h: Math.max(20, Math.hypot(x1 - x0, y1 - y0)) }
   }
   private get seated() { const v = this.view; return v.at === 'group' && v.seat !== null || v.at === 'solo' && v.sit }
@@ -200,7 +200,7 @@ export class HallStage {
   groupRect(i: number): Rect { const o = this.long.list[i].cover; o.updateWorldMatrix(true, false); this.camera.updateMatrixWorld(); const v = V().applyMatrix4(o.matrixWorld).project(this.camera), ok = v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2; return { x: ok ? (v.x + 1) / 2 * this.w : this.w / 2, y: ok ? (1 - v.y) / 2 * this.h : this.h * 0.8, h: this.h * 0.12 } }
   private longSpots() { const v = V(), c = this.camera.position; this.cb.onGroups(GRAND_TABLES.map(([x, z], i) => { v.set(x, this.long.list[i].s?.members.length ? 1.92 : 1.5, z); const far = v.distanceTo(c); v.project(this.camera); return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h, far, seen: this.floor === 0 && !this.trip && v.z < 1 && Math.abs(v.x) < 1.04 && Math.abs(v.y) < 1 && far > 2 && far < 17 } })) }
   private soloSpots() { const v = V(), c = this.camera.position; this.cb.onSolos(SOLO.map((s, i) => { v.set(s.body.x, this.quiet.list[i] ? 1.62 : 1.12, s.body.z); const far = v.distanceTo(c); v.project(this.camera); return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h, far, seen: this.floor === 0 && !this.trip && v.z < 1 && Math.abs(v.x) < 1.04 && Math.abs(v.y) < 1 && far > 1.2 && far < 14 } })) }
-  private spots() { this.longSpots(); this.soloSpots();  const v = V(), c = this.camera.position; this.cb.onTables(this.tables.list.map(t => { v.copy(t.at).setY(t.s ? 1.9 : 1.62); const far = v.distanceTo(c); v.project(this.camera); return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h, far, seen: this.floor === 0 && !this.trip && v.z < 1 && Math.abs(v.x) < 1.04 && Math.abs(v.y) < 1 && far > 2.4 && far < 17 } })) }
+  private spots() { this.longSpots(); this.soloSpots();  const v = V(), c = this.camera.position; this.cb.onTables(this.tables.list.map(t => { v.copy(t.at).setY(t.s || t.s2 ? 1.9 : 1.62); const far = v.distanceTo(c); v.project(this.camera); return { x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h, far, seen: this.floor === 0 && !this.trip && v.z < 1 && Math.abs(v.x) < 1.04 && Math.abs(v.y) < 1 && far > 2.4 && far < 17 } })) }
   showDesk(cover?: HTMLCanvasElement) { this.desk ??= new Desk(this.hall, this.small, this.calm, this.env); this.desk.begin(cover, this.w / this.h); this.atDesk = true; this.renderer.toneMappingExposure = 1; this.mouse.set(0, 0); this.setHover(null); this.step(0.016) }
   deskView(v: DeskView, hold: boolean) { if (this.desk) { this.desk.view = v; this.desk.hold(hold) } }
   deskRect(): DeskRect | null { return this.desk?.rect(this.w, this.h) ?? null }
